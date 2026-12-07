@@ -1,7 +1,8 @@
 ## Postać gracza: ruch WASD względem kamery (NavigationAgent3D zostaje dla trybu testowego --walk).
 ## Postać jak z plakatu: czarny płaszcz z postawionym kołnierzem, fedora, twarz w cieniu
-## ze świecącymi oczami, parasol nad głową; w lewej ręce broń.
-## Kolor parasola (jedyna personalizacja) i wybrana broń zapisują się w user://settings.cfg.
+## ze świecącymi oczami, parasol nad głową; w lewej ręce broń albo kula czaru.
+## Klasa (classes.gd) ustala kolor parasola i zestaw broni; klasa i wybrana broń
+## zapisują się w user://settings.cfg.
 extends CharacterBody3D
 
 const WeaponCombat = preload("res://scripts/weapon_combat.gd")
@@ -11,18 +12,10 @@ const Footsteps = preload("res://scripts/footsteps.gd")
 const SwordCombat = preload("res://scripts/sword_combat.gd")
 const PistolCombat = preload("res://scripts/pistol_combat.gd")
 const ShotgunCombat = preload("res://scripts/shotgun_combat.gd")
+const FireballSpell = preload("res://scripts/fireball_spell.gd")
+const StormOrbSpell = preload("res://scripts/storm_orb_spell.gd")
+const Classes = preload("res://scripts/classes.gd")
 const SETTINGS_PATH := "user://settings.cfg"
-
-const UMBRELLA_COLORS := [
-	{"name": "bordowy", "color": Color(0.55, 0.04, 0.07)},
-	{"name": "czarny", "color": Color(0.03, 0.03, 0.035)},
-	{"name": "neonowy róż", "color": Color(0.85, 0.1, 0.45)},
-	{"name": "cyjan", "color": Color(0.05, 0.6, 0.75)},
-	{"name": "żółty", "color": Color(0.85, 0.65, 0.08)},
-	{"name": "butelkowa zieleń", "color": Color(0.04, 0.32, 0.18)},
-	{"name": "fiolet", "color": Color(0.3, 0.15, 0.7)},
-	{"name": "biały", "color": Color(0.8, 0.82, 0.86)},
-]
 
 signal avatar_changed(message: String)
 signal health_changed(hp: float, max_hp: float, damaged: bool)
@@ -52,15 +45,17 @@ var agent: NavigationAgent3D
 var visual: Node3D
 var flashlight: SpotLight3D
 var footsteps: Node
-## bronie gracza: rodzaj (Figure.Weapon) -> WeaponCombat; wszystkie żyją cały czas,
-## bo efekty (smugi, łuski, opadanie ręki) trwają jeszcze po zmianie broni
+## bronie bieżącej klasy: rodzaj (Figure.Weapon) -> WeaponCombat, w kolejności klawiszy 1 / 2 / 3;
+## wszystkie żyją cały czas, bo efekty (smugi, łuski, opadanie ręki) trwają jeszcze po zmianie broni
 var weapons := {}
+## bronie wszystkich klas (main.gd podłącza do nich wstrząs kamery i hitstop)
+var all_weapons := {}
 ## false w trybie testowym, żeby sztuczne kliknięcia nie nadpisywały ustawień gracza
 var save_enabled := true
 ## kamera z widoku pikselowego (żyje w SubViewporcie, więc nie ma jej w get_viewport())
 var camera: Camera3D
 var rim: OmniLight3D
-var umbrella_index := 0
+var class_id: int = Classes.Id.HUNTER
 var weapon: int = Figure.Weapon.SWORD
 var hp := MAX_HP
 var stamina := MAX_STAMINA
@@ -92,19 +87,21 @@ func _ready() -> void:
 	add_child(shape)
 
 	_load_settings()
-	visual = Figure.build(Color(0.1, 0.1, 0.13), UMBRELLA_COLORS[umbrella_index].color, Figure.Look.NOIR)
+	visual = Figure.build(Color(0.1, 0.1, 0.13), Classes.get_class_info(class_id).umbrella, Figure.Look.NOIR)
 	add_child(visual)
-	Figure.set_weapon(visual, weapon)
 	footsteps = Footsteps.new()
 	add_child(footsteps)
-	weapons = {
+	all_weapons = {
 		Figure.Weapon.SWORD: SwordCombat.new(),
 		Figure.Weapon.PISTOL: PistolCombat.new(),
 		Figure.Weapon.SHOTGUN: ShotgunCombat.new(),
+		Figure.Weapon.FIREBALL: FireballSpell.new(),
+		Figure.Weapon.STORM_ORB: StormOrbSpell.new(),
 	}
-	for w: WeaponCombat in weapons.values():
+	for w: WeaponCombat in all_weapons.values():
 		w.figure = visual
 		add_child(w)
+	_apply_class()
 
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.6
@@ -148,18 +145,43 @@ func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 
 
-func cycle_umbrella_color() -> void:
-	umbrella_index = (umbrella_index + 1) % UMBRELLA_COLORS.size()
-	Figure.set_umbrella_color(visual, UMBRELLA_COLORS[umbrella_index].color)
+## Zmienia klasę postaci: kolor parasola i zestaw broni (wybór z menu przed rozgrywką).
+func set_class(id: int) -> void:
+	class_id = clampi(id, 0, Classes.LIST.size() - 1)
+	_apply_class()
 	_save_settings()
-	avatar_changed.emit("parasol: %s" % UMBRELLA_COLORS[umbrella_index].name)
+
+
+func _apply_class() -> void:
+	var info := Classes.get_class_info(class_id)
+	Figure.set_umbrella_color(visual, info.umbrella)
+	for w: WeaponCombat in weapons.values():
+		w.reset()
+	weapons = {}
+	for kind: int in info.weapons:
+		weapons[kind] = all_weapons[kind]
+	if not weapons.has(weapon):
+		weapon = info.weapons[0]
+	Figure.set_weapon(visual, weapon)
 
 
 func select_weapon(kind: int) -> void:
+	if not weapons.has(kind):
+		return
 	weapon = kind
 	Figure.set_weapon(visual, weapon)
 	_save_settings()
-	avatar_changed.emit("broń: %s" % Figure.WEAPON_NAMES[weapon])
+	var spell: bool = kind in [Figure.Weapon.FIREBALL, Figure.Weapon.STORM_ORB]
+	avatar_changed.emit("%s: %s" % ["czar" if spell else "broń", Figure.WEAPON_NAMES[weapon]])
+
+
+## Broń spod klawisza 1 / 2 / 3 (numer od zera); false, jeśli klasa ma mniej broni.
+func select_slot(slot: int) -> bool:
+	var kinds := weapons.keys()
+	if slot >= kinds.size():
+		return false
+	select_weapon(kinds[slot])
+	return true
 
 
 ## Następna (step = 1) lub poprzednia (step = -1) broń, w kółko.
@@ -230,6 +252,9 @@ func _die() -> void:
 func set_active(on: bool) -> void:
 	visible = on
 	rim.visible = on
+	if not on:
+		for w: WeaponCombat in all_weapons.values():
+			w.reset()
 	process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 	# samochody ustępują pieszym z grupy "walkers"
 	if on:
@@ -277,7 +302,7 @@ func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
 		return
-	umbrella_index = clampi(int(cfg.get_value("avatar", "umbrella", 0)), 0, UMBRELLA_COLORS.size() - 1)
+	class_id = clampi(int(cfg.get_value("avatar", "class", class_id)), 0, Classes.LIST.size() - 1)
 	weapon = clampi(int(cfg.get_value("avatar", "weapon", weapon)), 0, Figure.Weapon.size() - 1)
 
 
@@ -286,7 +311,10 @@ func _save_settings() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	cfg.set_value("avatar", "umbrella", umbrella_index)
+	# dawny wybór koloru parasola zastąpiła klasa postaci
+	if cfg.has_section_key("avatar", "umbrella"):
+		cfg.erase_section_key("avatar", "umbrella")
+	cfg.set_value("avatar", "class", class_id)
 	cfg.set_value("avatar", "weapon", weapon)
 	cfg.save(SETTINGS_PATH)
 

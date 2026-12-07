@@ -1,6 +1,6 @@
 ## Proceduralna sylwetka: bryły toczone z przekrojów (tułów, kończyny, głowa), ręce i nogi
 ## na zawiasach z łokciami i kolanami, płaszcz z połami, opcjonalnie parasol, kaptur
-## i broń (miecz, pistolet albo strzelba) w wolnej, lewej ręce.
+## i broń (miecz, pistolet, strzelba albo świecąca kula czaru) w wolnej, lewej ręce.
 ## Postać patrzy w -Z; prawa ręka (+X) trzyma parasol, lewa (-X) broń.
 extends RefCounted
 
@@ -29,10 +29,15 @@ const CANOPY_POS := Vector3(0.15, 2.12, -0.12)
 ## ze zmiennymi statycznymi nie zwalnia się przy wyjściu z gry)
 const Rig = preload("res://scripts/figure_rig.gd")
 
-enum Weapon { NONE, SWORD, PISTOL, SHOTGUN }
+enum Weapon { NONE, SWORD, PISTOL, SHOTGUN, FIREBALL, STORM_ORB }
 ## wygląd głowy i stroju: zwykła twarz, kapelusz, kaptur (Cień) albo protagonista z plakatu
 enum Look { PLAIN, HAT, HOODED, NOIR }
-const WEAPON_NAMES := ["brak", "miecz", "pistolet", "strzelba"]
+const WEAPON_NAMES := ["brak", "miecz", "pistolet", "strzelba", "kula ognia", "kula burzy"]
+## kolory kul czarów: rdzeń i poświata
+const FIRE_CORE := Color(1.0, 0.85, 0.45)
+const FIRE_GLOW := Color(1.0, 0.42, 0.08)
+const STORM_CORE := Color(0.8, 0.95, 1.0)
+const STORM_GLOW := Color(0.2, 0.55, 1.0)
 
 static var _mesh_cache := {}
 
@@ -575,6 +580,39 @@ static func set_weapon(figure: Node3D, kind: int) -> void:
 			_mesh(lever, _box(Vector3(0.018, 0.05, 0.018)), blued, Vector3(0, -0.03, 0.06))
 			_mesh(lever, _box(Vector3(0.018, 0.018, 0.13)), blued, Vector3(0, -0.075, 0.15))
 			_mesh(lever, _box(Vector3(0.018, 0.075, 0.018)), blued, Vector3(0, -0.04, 0.215))
+		Weapon.FIREBALL:
+			_build_hand_orb(w, FIRE_CORE, FIRE_GLOW)
+		Weapon.STORM_ORB:
+			_build_hand_orb(w, STORM_CORE, STORM_GLOW)
+
+
+## Materiał świecącej kuli: bez cieniowania, z mocną emisją, żeby przebił się przez paletę.
+static func glow_mat(color: Color, energy := 3.0) -> StandardMaterial3D:
+	var m := mat(color)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = energy
+	m.disable_fog = true
+	return m
+
+
+## Kula czaru unosząca się tuż pod dłonią, z małym światłem, które oświetla płaszcz i deszcz.
+static func _build_hand_orb(w: Node3D, core: Color, glow: Color) -> void:
+	var orb := _mesh(w, _sphere(0.055), glow_mat(core), Vector3(0, -0.11, -0.02))
+	orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var halo_mat := glow_mat(glow, 1.5)
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.albedo_color.a = 0.45
+	var halo := _mesh(w, _sphere(0.085), halo_mat, orb.position)
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var light := OmniLight3D.new()
+	light.light_color = glow
+	light.light_energy = 1.2
+	light.omni_range = 2.2
+	light.light_volumetric_fog_energy = 1.5
+	light.position = orb.position
+	w.add_child(light)
 
 
 ## Animacja chodu i biegu. Zwraca nową fazę (pełny cykl 2*PI = dwa kroki).

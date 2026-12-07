@@ -20,6 +20,7 @@ const DebugHarness = preload("res://scripts/debug_harness.gd")
 const UI_FONT = preload("res://fonts/Ithaca.ttf")
 const UI_FONT_SIZE := 16
 const Menu = preload("res://scripts/menu.gd")
+const Classes = preload("res://scripts/classes.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
 enum State { MENU, PLAYING, PAUSED }
@@ -82,8 +83,9 @@ func _ready() -> void:
 	player.connect("avatar_changed", _show_toast)
 	player.save_enabled = not debug.active
 	if debug.weapon >= 0:
-		player.weapon = debug.weapon
-		Figure.set_weapon(player.visual, player.weapon)
+		# flaga testowa wybiera też klasę, która ma tę broń
+		player.set_class(maxi(Classes.class_with_weapon(debug.weapon), 0))
+		player.select_weapon(debug.weapon)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = CITY_SEED + 1
@@ -118,8 +120,8 @@ func _ready() -> void:
 		if state != State.PLAYING:
 			return
 		if not player.attack_at(point):
-			_show_toast("atak: wybierz miecz (1), pistolet (2) albo strzelbę (3)"))
-	for w: WeaponCombat in player.weapons.values():
+			_show_toast("atak: wybierz broń (1 / 2 / 3)"))
+	for w: WeaponCombat in player.all_weapons.values():
 		w.impact.connect(rig.shake)
 		w.hit_landed.connect(_on_hit_landed)
 
@@ -163,7 +165,6 @@ func _setup_menu() -> void:
 	add_child(layer)
 	menu = Menu.new()
 	menu.option_text = _option_text
-	menu.option_swatch = _option_swatch
 	layer.add_child(menu)
 	menu.start_requested.connect(_start_game)
 	menu.resume_requested.connect(_resume)
@@ -189,11 +190,15 @@ func _enter_menu(score := -1) -> void:
 	_set_hud_visible(false)
 	vignette.color.a = 0.0
 	menu.last_score = score
+	menu.class_choice = player.class_id
 	menu.open(Menu.Screen.MAIN)
 
 
-## Nowa rozgrywka: jedno życie, licznik pokonanych Cieni od zera.
-func _start_game() -> void:
+## Nowa rozgrywka wybraną klasą (-1 = ta, którą gracz już ma): jedno życie,
+## licznik pokonanych Cieni od zera.
+func _start_game(class_id := -1) -> void:
+	if class_id >= 0 and class_id != player.class_id:
+		player.set_class(class_id)
 	_unfreeze()
 	state = State.PLAYING
 	menu.close()
@@ -274,15 +279,7 @@ func _option_text(id: String) -> String:
 			return "wł." if env.volumetric_fog_enabled else "wył."
 		"palette":
 			return "wł." if view.palette_enabled else "wył."
-		"umbrella":
-			return Player.UMBRELLA_COLORS[player.umbrella_index].name
 	return ""
-
-
-func _option_swatch(id: String):
-	if id == "umbrella":
-		return Player.UMBRELLA_COLORS[player.umbrella_index].color
-	return null
 
 
 func _on_option_changed(id: String) -> void:
@@ -291,8 +288,6 @@ func _on_option_changed(id: String) -> void:
 			env.volumetric_fog_enabled = not env.volumetric_fog_enabled
 		"palette":
 			view.palette_enabled = not view.palette_enabled
-		"umbrella":
-			player.cycle_umbrella_color()
 	_save_video_settings()
 	menu.queue_redraw()
 
@@ -334,7 +329,6 @@ func _setup_input() -> void:
 	_add_key("toggle_help", [KEY_H, KEY_F1])
 	_add_key("toggle_fog", [KEY_V])
 	_add_key("toggle_palette", [KEY_P])
-	_add_key("umbrella_color", [KEY_U])
 	_add_key("skill", [KEY_SPACE])
 	_add_key("weapon_1", [KEY_1])
 	_add_key("weapon_2", [KEY_2])
@@ -425,7 +419,7 @@ func _setup_hud() -> void:
 	help.add_theme_font_override("font", UI_FONT)
 	help.add_theme_font_size_override("font_size", UI_FONT_SIZE)
 	help.add_theme_constant_override("line_spacing", -3)
-	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nU – kolor parasola\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
+	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\n         kula ognia: wybuch\n         kula burzy: przenika, razi piorunami\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
 	help.visible = false
 	layer.add_child(help)
 
@@ -500,17 +494,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		var point = rig.mouse_to_ground(get_viewport().get_mouse_position())
 		var w := player.current_weapon()
 		if w == null or not w.has_skill():
-			_show_toast("Wir: wybierz miecz (1)")
+			_show_toast("Wir: wybierz miecz (1)" if player.weapons.has(Figure.Weapon.SWORD) \
+				else "ta klasa nie ma umiejętności pod spacją")
 		elif not player.skill_at(point):
 			_show_toast("Wir: odnowienie")
-	elif event.is_action_pressed("umbrella_color"):
-		player.cycle_umbrella_color()
 	elif event.is_action_pressed("weapon_1"):
-		player.select_weapon(Figure.Weapon.SWORD)
+		player.select_slot(0)
 	elif event.is_action_pressed("weapon_2"):
-		player.select_weapon(Figure.Weapon.PISTOL)
+		player.select_slot(1)
 	elif event.is_action_pressed("weapon_3"):
-		player.select_weapon(Figure.Weapon.SHOTGUN)
+		player.select_slot(2)
 	elif event.is_action_pressed("toggle_palette"):
 		_on_option_changed("palette")
 
