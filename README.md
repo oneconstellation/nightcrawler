@@ -26,6 +26,8 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 
 ## Sterowanie
 
+W **Opcje → Sterowanie** możesz zmienić przypisania klawiatury i myszy z menu głównego lub pauzy. Każda akcja ma dwa równorzędne pola. Zmiany zapisują się od razu. Przy zajętym przycisku wybierz inny albo użyj „Przenieś”. Poniższa tabela pokazuje ustawienia domyślne.
+
 | Klawisz | Akcja |
 |---|---|
 | WASD / strzałki | ruch bezpośredni względem kamery |

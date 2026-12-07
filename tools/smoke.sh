@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 "$GODOT" --headless --path . --import >/dev/null 2>&1
 
 status=0
+"$GODOT" --headless --path . --script tools/test_controls.gd || status=1
 for weapon in 1 2 3; do
 	log="$("$GODOT" --headless --path . --quit-after 300 -- \
 		--weapon="$weapon" --enemy-near=2 --combo=30,45,60,s80,120,160 2>&1)"

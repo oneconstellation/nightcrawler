@@ -12,7 +12,10 @@ signal quit_requested
 ## gracz zmienił opcję o tym identyfikatorze (przełączenie albo następna wartość)
 signal option_changed(id: String)
 
-enum Screen { NONE, MAIN, PAUSE, OPTIONS }
+enum Screen { NONE, MAIN, PAUSE, OPTIONS, CONTROLS }
+
+const ControlsPanel = preload("res://scripts/controls_panel.gd")
+var controls := ControlsPanel.new()
 
 const FONT = preload("res://fonts/Ithaca.ttf")
 ## font jest ostry tylko w wielokrotnościach 16 px
@@ -43,6 +46,7 @@ const ITEMS := {
 		{"id": "fog", "label": "Mgła wolumetryczna", "option": true},
 		{"id": "palette", "label": "Paleta kolorów", "option": true},
 		{"id": "umbrella", "label": "Kolor parasola", "option": true},
+		{"id": "controls", "label": "Sterowanie"},
 		{"id": "back", "label": "Wróć"},
 	],
 }
@@ -68,14 +72,20 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
+	add_child(controls)
+	controls.hide()
+	controls.back.connect(func(): open(Screen.OPTIONS))
 
 
 func open(which: Screen) -> void:
-	if which == Screen.OPTIONS and screen != Screen.OPTIONS and screen != Screen.NONE:
+	if which == Screen.OPTIONS and screen in [Screen.MAIN, Screen.PAUSE]:
 		_options_parent = screen
 	screen = which
 	_selected = 0
 	visible = which != Screen.NONE
+	controls.visible = which == Screen.CONTROLS
+	if controls.visible:
+		controls.show_list()
 	if visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	queue_redraw()
@@ -94,7 +104,7 @@ func _items() -> Array:
 
 
 func _input(event: InputEvent) -> void:
-	if screen == Screen.NONE:
+	if screen in [Screen.NONE, Screen.CONTROLS]:
 		return
 	var items := _items()
 	if event is InputEventMouseMotion:
@@ -153,6 +163,8 @@ func _activate(item: Dictionary) -> void:
 			quit_requested.emit()
 		"options":
 			open(Screen.OPTIONS)
+		"controls":
+			open(Screen.CONTROLS)
 		"back":
 			open(_options_parent)
 		_:
@@ -175,6 +187,9 @@ func _text(pos: Vector2, text: String, font_size: int, color: Color) -> void:
 func _draw() -> void:
 	_rects.clear()
 	if screen == Screen.NONE:
+		return
+	if screen == Screen.CONTROLS:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.04, 0.98))
 		return
 	var in_game := screen == Screen.PAUSE or (screen == Screen.OPTIONS and _options_parent == Screen.PAUSE)
 	# w grze mocne przyciemnienie zatrzymanego kadru, w menu głównym tylko lekkie
@@ -229,7 +244,7 @@ func _draw() -> void:
 	if screen == Screen.OPTIONS:
 		hint = "W / S – wybór      Enter – zmień      Esc – wróć"
 	elif screen == Screen.PAUSE:
-		hint = "W / S – wybór      Enter – zatwierdź      H w grze – pomoc ze sterowaniem"
+		hint = "W / S – wybór      Enter – zatwierdź"
 	# w prawym dolnym rogu, bo lewy zajmuje zegarek z paskami
 	var hint_w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
 	_text(Vector2(size.x - hint_w - 12.0, size.y - 10.0), hint, TEXT, DIM)

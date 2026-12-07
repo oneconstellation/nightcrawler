@@ -120,7 +120,8 @@ func mouse_to_ground(screen_pos: Vector2):
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			attack_clicked.emit(mouse_to_ground(mb.position))
+	if event.is_action_pressed("attack"):
+		var cursor := get_viewport().get_mouse_position()
+		if event is InputEventMouseButton:
+			cursor = event.position
+		attack_clicked.emit(mouse_to_ground(cursor))

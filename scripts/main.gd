@@ -19,6 +19,9 @@ const DebugHarness = preload("res://scripts/debug_harness.gd")
 ## font pikselowy narysowany pod 16 px: ostry tylko w tym rozmiarze i jego wielokrotnościach
 const UI_FONT = preload("res://fonts/Ithaca.ttf")
 const UI_FONT_SIZE := 16
+const Bindings = preload("res://scripts/control_bindings.gd")
+var bindings: Bindings
+
 const Menu = preload("res://scripts/menu.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
@@ -60,7 +63,7 @@ var _game_time := 0.0
 
 func _ready() -> void:
 	debug = DebugHarness.new()
-	_setup_input()
+	bindings = Bindings.new()
 	_setup_environment()
 
 	var nav := NavigationRegion3D.new()
@@ -118,7 +121,7 @@ func _ready() -> void:
 		if state != State.PLAYING:
 			return
 		if not player.attack_at(point):
-			_show_toast("atak: wybierz miecz (1), pistolet (2) albo strzelbę (3)"))
+			_show_toast("atak: wybierz miecz, pistolet albo strzelbę"))
 	for w: WeaponCombat in player.weapons.values():
 		w.impact.connect(rig.shake)
 		w.hit_landed.connect(_on_hit_landed)
@@ -162,6 +165,7 @@ func _setup_menu() -> void:
 	layer.layer = 10
 	add_child(layer)
 	menu = Menu.new()
+	menu.controls.bindings = bindings
 	menu.option_text = _option_text
 	menu.option_swatch = _option_swatch
 	layer.add_child(menu)
@@ -315,33 +319,6 @@ func _save_video_settings() -> void:
 	cfg.save(SETTINGS_PATH)
 
 
-func _add_key(action: String, keys: Array) -> void:
-	if not InputMap.has_action(action):
-		InputMap.add_action(action)
-	for k in keys:
-		var ev := InputEventKey.new()
-		ev.physical_keycode = k
-		InputMap.action_add_event(action, ev)
-
-
-func _setup_input() -> void:
-	_add_key("move_up", [KEY_W, KEY_UP])
-	_add_key("move_down", [KEY_S, KEY_DOWN])
-	_add_key("move_left", [KEY_A, KEY_LEFT])
-	_add_key("move_right", [KEY_D, KEY_RIGHT])
-	_add_key("run", [KEY_SHIFT])
-	_add_key("flashlight", [KEY_F])
-	_add_key("toggle_help", [KEY_H, KEY_F1])
-	_add_key("toggle_fog", [KEY_V])
-	_add_key("toggle_palette", [KEY_P])
-	_add_key("umbrella_color", [KEY_U])
-	_add_key("skill", [KEY_SPACE])
-	_add_key("weapon_1", [KEY_1])
-	_add_key("weapon_2", [KEY_2])
-	_add_key("weapon_3", [KEY_3])
-	_add_key("fullscreen", [KEY_F11])
-
-
 func _setup_environment() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -408,6 +385,22 @@ func _bake_navigation(region: NavigationRegion3D) -> void:
 	region.bake_navigation_mesh(false)
 
 
+func _refresh_help() -> void:
+	var lines := PackedStringArray()
+	for action in Bindings.ACTIONS:
+		var description: String = Bindings.ACTIONS[action][0]
+		match action:
+			"run":
+				description += " (zużywa staminę)"
+			"attack":
+				description += " (miecz: combo 3 cięć, broń palna: strzał)"
+			"skill":
+				description += " (odnowienie 2,5 s)"
+		lines.append("%s – %s" % [bindings.hint(action), description])
+	lines.append("Esc – pauza")
+	help.text = "\n".join(lines)
+
+
 func _setup_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -425,7 +418,8 @@ func _setup_hud() -> void:
 	help.add_theme_font_override("font", UI_FONT)
 	help.add_theme_font_size_override("font_size", UI_FONT_SIZE)
 	help.add_theme_constant_override("line_spacing", -3)
-	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nU – kolor parasola\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
+	bindings.changed.connect(_refresh_help)
+	_refresh_help()
 	help.visible = false
 	layer.add_child(help)
 
@@ -470,6 +464,8 @@ func _show_toast(msg: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if menu and menu.screen == Menu.Screen.CONTROLS:
+		return
 	if event.is_action_pressed("fullscreen"):
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -481,14 +477,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if player.alive:
 			_pause()
 		return
-	# kółko myszy zmienia broń
-	if event is InputEventMouseButton and event.pressed \
-			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		# touchpad sypie zdarzeniami, więc najwyżej jedna zmiana na 150 ms
-		var now := Time.get_ticks_msec()
-		if now - _last_wheel > 150:
+	if event.is_action_pressed("weapon_prev") or event.is_action_pressed("weapon_next"):
+		if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+			var now := Time.get_ticks_msec()
+			if now - _last_wheel <= 150:
+				return
 			_last_wheel = now
-			player.cycle_weapon(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+		player.cycle_weapon(-1 if event.is_action_pressed("weapon_prev") else 1)
 		return
 	if event.is_action_pressed("flashlight"):
 		player.toggle_flashlight()
@@ -500,7 +495,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var point = rig.mouse_to_ground(get_viewport().get_mouse_position())
 		var w := player.current_weapon()
 		if w == null or not w.has_skill():
-			_show_toast("Wir: wybierz miecz (1)")
+			_show_toast("Wir: wybierz miecz")
 		elif not player.skill_at(point):
 			_show_toast("Wir: odnowienie")
 	elif event.is_action_pressed("umbrella_color"):
