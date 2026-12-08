@@ -81,3 +81,8 @@ func cancel_attack() -> void:
 ## Gracz ruszył z miejsca (np. broń palna przestaje celować).
 func on_owner_moved() -> void:
 	pass
+
+
+## Sprząta trwające efekty i odnowienie (nowa rozgrywka, powrót do menu, zmiana klasy).
+func reset() -> void:
+	pass

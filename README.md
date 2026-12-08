@@ -30,12 +30,11 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 |---|---|
 | WASD / strzałki | ruch bezpośredni względem kamery |
 | Shift | bieg (zużywa staminę; listwa pod życiem) |
-| Kółko myszy | zmiana broni (miecz → pistolet → strzelba) |
+| Kółko myszy | zmiana broni (Łowca: miecz → pistolet → strzelba; Zaklinacz: kula ognia ↔ kula burzy) |
 | F | latarka |
-| 1 / 2 / 3 | broń w lewej ręce: miecz / pistolet / strzelba |
-| LPM | miecz: cięcie w stronę kursora, kolejne kliknięcia to combo 3 cięć; pistolet: strzał; strzelba: 7 śrucin w wachlarzu |
+| 1 / 2 / 3 | Łowca: miecz / pistolet / strzelba; Zaklinacz: kula ognia / kula burzy |
+| LPM | miecz: cięcie w stronę kursora, kolejne kliknięcia to combo 3 cięć; pistolet: strzał; strzelba: 7 śrucin w wachlarzu; kula ognia / kula burzy: rzut w stronę kursora |
 | Spacja | Wir: szybki obrót z mieczem, także w biegu (odnowienie 2,5 s) |
-| U | kolor parasola (zapisywany) |
 | V | mgła wolumetryczna wł./wył. |
 | P | ograniczona paleta kolorów wł./wył. |
 | H / F1 | pomoc ze sterowaniem i licznik klatek (domyślnie ukryte) |
@@ -45,13 +44,24 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 
 ## Co jest w środku
 
-- **Menu i przebieg gry** (`scripts/menu.gd`, stany w `scripts/main.gd`): menu główne (Start, Opcje, Wyjdź)
-  na tle kamery lecącej powoli nad miastem. Rozgrywka to jedno życie i licznik pokonanych Cieni; po śmierci
-  gra wraca do menu i pokazuje wynik. Esc otwiera pauzę (Wznów, Opcje, Wyjdź do menu głównego): Cienie,
-  przechodnie i samochody stają, ale deszcz pada dalej, a postać zapala papierosa (niżej). Trwający atak
-  się kończy, a stamina, odnowienia broni i nietykalność stoją; po wznowieniu postać ma 0,8 s ochrony,
-  bo Cień zatrzymany w pół ciosu kończy go od razu. Opcje: mgła wolumetryczna, paleta kolorów i kolor parasola,
+- **Menu i przebieg gry** (`scripts/menu.gd`, stany w `scripts/main.gd`): menu główne (Nowa gra, Opcje, Wyjdź)
+  na tle kamery lecącej powoli nad miastem. „Nowa gra” otwiera wybór klasy: lista po lewej, a po prawej
+  obracający się podgląd postaci (osobny mały świat 3D w `SubViewport`) z nazwą klasy i opisem.
+  Rozgrywka to jedno życie i licznik pokonanych Cieni; po śmierci gra wraca do menu i pokazuje wynik.
+  Esc otwiera pauzę (Wznów, Opcje, Wyjdź do menu głównego): Cienie, przechodnie i samochody stają,
+  ale deszcz pada dalej, a postać zapala papierosa (niżej). Trwający atak się kończy, rzucone kule czarów
+  wiszą w powietrzu, a stamina, odnowienia broni i nietykalność stoją; po wznowieniu postać ma 0,8 s ochrony,
+  bo Cień zatrzymany w pół ciosu kończy go od razu. Opcje: mgła wolumetryczna i paleta kolorów,
   zapisywane w `user://settings.cfg`.
+- **Klasy** (`scripts/classes.gd`): kolor parasola, zestaw broni i opis do menu. Klasa zapisuje się
+  w `user://settings.cfg` i jest zaznaczona przy następnej grze.
+  - **Łowca** (czerwony parasol): miecz, pistolet i strzelba.
+  - **Zaklinacz Burzy** (niebieski parasol): w lewej dłoni unosi się świecąca kula, która gaśnie po rzucie
+    i odrasta razem z odnowieniem (`scripts/spell_combat.gd`).
+    **Kula ognia** (`scripts/fireball_spell.gd`): szybka (18 m/s), wybucha na pierwszym Cieniu albo ścianie
+    i parzy wszystkich w promieniu 2,6 m (42 obrażeń w środku, 14 na brzegu), rzut co 0,6 s.
+    **Kula burzy** (`scripts/storm_orb_spell.gd`): powolna (6 m/s), przenika Cienie (24 obrażeń przy dotyku)
+    i co 0,3 s razi piorunem dwóch najbliższych w promieniu 4,5 m (po 9 obrażeń, zatrzymuje ich), rzut co 1,6 s.
 
 - **Kamera** (`scripts/camera_rig.gd`): perspektywa o wąskim kącie widzenia pod kątem 50°.
   Wygląda prawie jak rzut izometryczny, ale dobrze współpracuje z odbiciami i mgłą.
@@ -61,7 +71,7 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
   twarz w cieniu ze świecącymi oczami. Nogi i ręce na zawiasach (z kolanami i łokciami) dają animację
   kroków, lewa ręka trzyma wybraną broń.
   Kroki mają cichy, mokry dźwięk generowany przy starcie (`scripts/footsteps.gd`).
-  Kolor parasola i broń zapisują się w `user://settings.cfg`.
+  Klasa i broń zapisują się w `user://settings.cfg`.
 - **Walka mieczem** (`scripts/sword_combat.gd`): ręcznie kluczowane pozy z rwanymi przejściami,
   biały ślad ostrza (wstęga z ostatnich 0,15 s), proceduralny świst, wstrząs kamery przy ciosie kończącym.
 - **Pistolet** (`scripts/pistol_combat.gd`): błyskawiczne uniesienie broni, odrzut, błysk z lufy
@@ -119,7 +129,9 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 ## Struktura kodu i testy
 
 - **Bronie** dziedziczą po `WeaponCombat` (`scripts/weapon_combat.gd`). Gracz, HUD i `main.gd` znają tylko
-  ten interfejs, więc nowa broń to nowa podklasa i jeden wpis w `Player.weapons`.
+  ten interfejs, więc nowa broń to nowa podklasa, jeden wpis w `Player.all_weapons` i jeden na liście
+  broni klasy w `scripts/classes.gd`. Czary dziedziczą po `scripts/spell_combat.gd` (lot kuli, trafienia,
+  poza rzutu) i nadpisują tylko to, co kula robi z Cieniami.
 - **Części sylwetki** (ręce, łokcie, uchwyt broni) są dostępne przez `Figure.rig(postać)`
   (`scripts/figure_rig.gd`) zamiast przez ścieżki węzłów wpisywane ręcznie.
 - **Typy między skryptami** idą przez stałe `preload` na górze pliku (np. `const Enemy = preload(...)`),
@@ -128,7 +140,7 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 - **Flagi testowe** (zrzuty ekranu, sztuczne kliknięcia, przeciwnicy przy graczu) są opisane na górze
   `scripts/debug_harness.gd`.
 - **Test dymny:** `tools/smoke.sh [ścieżka do Godota]` uruchamia grę bez okna z walką każdą bronią
-  i kończy się błędem, jeśli jakiś skrypt się nie wczyta albo rzuci błąd. Ten sam test działa
+  i każdym czarem, przechodzi przez menu i wybór klasy, i kończy się błędem, jeśli jakiś skrypt się nie wczyta albo rzuci błąd. Ten sam test działa
   w GitHub Actions (`.github/workflows/smoke.yml`) przy każdym PR.
 
 ## Pomysły na kolejne kroki

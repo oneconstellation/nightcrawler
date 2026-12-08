@@ -1,7 +1,7 @@
 ## HUD w lewym dolnym rogu, w stylu kieszonkowego zegarka: mosiężna tarcza z ikoną wybranej
 ## broni, obok grawerowana listwa życia z podziałką i cienka listwa staminy.
 ## Odnowienie broni to wskazówka cofająca się po tarczy do godziny 12 (za nią gaśnie poświata).
-## Do tego mały celownik: z mieczem stoi przed graczem w stronę kursora, z bronią palną
+## Do tego mały celownik: z mieczem stoi przed graczem w stronę kursora, z bronią palną i czarami
 ## zastępuje kursor. Rysowane w jednostkach bazowych ekranu, czyli w pikselach renderu,
 ## więc wszystko trzyma siatkę pixel artu.
 extends Control
@@ -65,6 +65,38 @@ const ICONS := {
 		"####..#...#..........",
 		".##...#...#..........",
 		"......#####..........",
+	],
+	# kula z płomieniami ciągnącymi się w lewo w górę
+	Figure.Weapon.FIREBALL: [
+		"#..#.........",
+		".#..##.......",
+		"..##.####....",
+		"#..#######...",
+		".##.########.",
+		"...##########",
+		"..###########",
+		"..####...####",
+		"..###.....###",
+		"..###.....###",
+		"..####...####",
+		"...#########.",
+		"....#######..",
+		"......###....",
+	],
+	# kula przecięta błyskawicą
+	Figure.Weapon.STORM_ORB: [
+		"....#####....",
+		"..###...###..",
+		".##....#..##.",
+		".#....##...#.",
+		"##...##....##",
+		"#...######..#",
+		"#.....##....#",
+		"##...##....##",
+		".#..##.....#.",
+		".##.#.....##.",
+		"..###...###..",
+		"....#####....",
 	],
 }
 
