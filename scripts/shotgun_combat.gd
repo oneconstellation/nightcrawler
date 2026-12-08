@@ -32,6 +32,8 @@ var _lever := 0.0  # 0 = zamknięta, 1 = w pełni odchylona
 var _flip := 0.0   # kąt obrotu broni wokół dłoni (rad)
 var _ejected := false
 var _locked := false
+## dźwięk dźwigni już poszedł (przeładowanie zamrożone na pauzie nie gra go w kółko)
+var _lever_played := false
 var _lever_audio: AudioStreamPlayer
 var _shell_mesh: BoxMesh
 var _shell_mat: StandardMaterial3D
@@ -73,9 +75,11 @@ func update(delta: float) -> void:
 	_lever = 0.0
 	_flip = 0.0
 	if _lever_t >= 0.0:
-		_lever_t += delta
+		# przeładowanie na pauzie zamiera w pół obrotu, razem z wyrzucaną łuską
+		_lever_t += fx_delta(delta)
 		var t := _lever_t - LEVER_DELAY
-		if t >= 0.0 and not _lever_audio.playing and not _ejected:
+		if t >= 0.0 and not _lever_played:
+			_lever_played = true
 			_lever_audio.pitch_scale = randf_range(0.98, 1.02)
 			_lever_audio.play()
 		if t >= 0.0:
@@ -139,6 +143,7 @@ func _after_shot(_weapon_node: Node3D) -> void:
 	_lever_t = 0.0
 	_ejected = false
 	_locked = false
+	_lever_played = false
 
 
 ## Huk: duża strzelba kal. 10/12 ze starej szkoły. Ostry trzask, bardzo głęboki

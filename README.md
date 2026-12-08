@@ -47,8 +47,10 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
 
 - **Menu i przebieg gry** (`scripts/menu.gd`, stany w `scripts/main.gd`): menu główne (Start, Opcje, Wyjdź)
   na tle kamery lecącej powoli nad miastem. Rozgrywka to jedno życie i licznik pokonanych Cieni; po śmierci
-  gra wraca do menu i pokazuje wynik. Esc wstrzymuje grę razem z deszczem i animacjami w shaderach
-  (Wznów, Opcje, Wyjdź do menu głównego). Opcje: mgła wolumetryczna, paleta kolorów i kolor parasola,
+  gra wraca do menu i pokazuje wynik. Esc otwiera pauzę (Wznów, Opcje, Wyjdź do menu głównego): Cienie,
+  przechodnie i samochody stają, ale deszcz pada dalej, a postać zapala papierosa (niżej). Trwający atak
+  się kończy, a stamina, odnowienia broni i nietykalność stoją; po wznowieniu postać ma 0,8 s ochrony,
+  bo Cień zatrzymany w pół ciosu kończy go od razu. Opcje: mgła wolumetryczna, paleta kolorów i kolor parasola,
   zapisywane w `user://settings.cfg`.
 
 - **Kamera** (`scripts/camera_rig.gd`): perspektywa o wąskim kącie widzenia pod kątem 50°.
@@ -70,6 +72,11 @@ do nocnej palety z ditheringiem (`shaders/palette.gdshader`, klawisz **P**).
   Mocny odrzut i błysk, głęboki huk z echem, a po strzale przeładowanie „flipem”: broń robi pełny obrót
   wokół dłoni (lufa najpierw w dół), dźwignia otwiera się w locie, czerwona łuska wylatuje w górę, a po powrocie
   zamek domyka się ciężkim „czk-CZAK”. Całość trwa 0,36 s, więc mieści się w przerwie między strzałami.
+- **Papieros na pauzie** (`scripts/smoking.gd`): postać staje, chowa broń pod płaszcz, wyjmuje papierosa
+  i odpala go zapalniczką (klik, płomień oświetla dłoń i spód parasola), a kamera robi zbliżenie
+  (`CLOSE_UP_DIST` w `scripts/camera_rig.gd`). Pali, dopóki gra stoi: co kilka sekund się zaciąga, żar rozbłyska,
+  a chwilę później znad parasola unosi się kłąb dymu. Po wznowieniu pstryka niedopałek na ziemię, gdzie dogasa,
+  i wyjmuje broń; kliknięcie ataku tuż po wznowieniu wyciąga ją od razu i strzela bez zwłoki.
 - **HUD** (`scripts/weapon_hud.gd`): w lewym dolnym rogu, w stylu kieszonkowego zegarka. Na mosiężnej tarczy
   pikselowa ikona wybranej broni; odnowienie to wskazówka cofająca się do godziny 12. Obok listwa życia
   z podziałką i cienka listwa staminy (szarzeje po wyczerpaniu).

@@ -215,23 +215,25 @@ func _start_game() -> void:
 	_toast_time = 0.0
 
 
+## Pauza nie zatrzymuje całej gry: stają Cienie, przechodnie i samochody, a deszcz pada dalej.
+## Postać przestaje słuchać sterowania, chowa broń i zapala papierosa (pali do wznowienia).
 func _pause() -> void:
 	state = State.PAUSED
-	get_tree().paused = true
-	# zerowa skala czasu zatrzymuje też deszcz, dym i animacje w shaderach;
-	# _resume przywraca ją do 1, więc przerwany hitstop nie zostaje zamrożony
+	# przerwany hitstop nie może zostać na czas pauzy
 	_hitstop_until = 0
-	Engine.time_scale = 0.0
-	_set_particles_frozen(true)
+	Engine.time_scale = 1.0
+	_set_world_frozen(true)
+	player.set_paused(true)
 	menu.open(Menu.Screen.PAUSE)
 
 
 ## Cofa wszystko, co zatrzymała pauza. Każde wyjście z pauzy (wznowienie, powrót do menu,
-## nowa gra) musi przez to przejść, inaczej deszcz zostaje zamrożony.
+## nowa gra) musi przez to przejść, inaczej Cienie i ruch uliczny zostają zamrożone.
 func _unfreeze() -> void:
-	get_tree().paused = false
 	Engine.time_scale = 1.0
-	_set_particles_frozen(false)
+	_set_world_frozen(false)
+	# wznowienie: postać pstryka niedopałek i wyjmuje broń (atak wyciąga ją od razu)
+	player.set_paused(false)
 
 
 func _resume() -> void:
@@ -240,10 +242,21 @@ func _resume() -> void:
 	menu.close()
 
 
-## Cząsteczki (deszcz, rozbryzgi, para, dym Cieni) symuluje serwer renderowania, więc
-## wstrzymanie drzewa ich nie zatrzymuje; na czas pauzy dostają zerową prędkość.
-func _set_particles_frozen(frozen: bool) -> void:
-	for p: GPUParticles3D in find_children("*", "GPUParticles3D", true, false):
+## Zatrzymuje (albo puszcza) Cienie, przechodniów i samochody. Deszcz, para i błyskawice
+## działają dalej, postać też (pali papierosa).
+func _set_world_frozen(frozen: bool) -> void:
+	var mode := Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
+	# Cienie są dziećmi dyrektora, więc stają razem z nim (i nie pojawiają się nowe)
+	director.process_mode = mode
+	for n: Node in get_tree().get_nodes_in_group("traffic"):
+		n.process_mode = mode
+	_set_particles_frozen(director, frozen)
+
+
+## Cząsteczki symuluje serwer renderowania, więc wyłączenie węzła ich nie zatrzymuje;
+## dym Cieni dostaje na czas pauzy zerową prędkość.
+func _set_particles_frozen(root: Node, frozen: bool) -> void:
+	for p: GPUParticles3D in root.find_children("*", "GPUParticles3D", true, false):
 		if frozen:
 			p.set_meta("speed_before_pause", p.speed_scale)
 			p.speed_scale = 0.0
@@ -458,6 +471,9 @@ func _on_health_changed(_hp: float, _max_hp: float, damaged: bool) -> void:
 
 ## Trafienie przeciwnika: na ułamek sekundy zatrzymuje grę (hitstop), żeby cios „siadł”.
 func _on_hit_landed(strength: float) -> void:
+	# na pauzie nic nie spowalnia deszczu ani palenia
+	if state != State.PLAYING:
+		return
 	rig.shake(0.25 + strength * 0.4)
 	# zegar systemowy, bo czas gry jest właśnie prawie zatrzymany
 	_hitstop_until = maxi(_hitstop_until, Time.get_ticks_msec() + int(30.0 + 40.0 * strength))
@@ -529,6 +545,8 @@ func _process(delta: float) -> void:
 		RenderingServer.global_shader_parameter_set("player_position", rig.camera.global_position + Vector3(0, 50.0, 0))
 		return
 	RenderingServer.global_shader_parameter_set("player_position", player.global_position + Vector3(0, 1.0, 0))
+	# na pauzie zbliżenie na postać z papierosem
+	rig.close_up = state == State.PAUSED
 	_toast_time -= delta
 	hud.text = "Pokonane Cienie: %d" % director.killed
 	# licznik klatek tylko razem z pomocą

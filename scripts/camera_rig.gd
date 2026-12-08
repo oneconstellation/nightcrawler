@@ -1,6 +1,7 @@
 ## Kamera izometryczna podążająca za graczem, pod stałym kątem (bez obracania).
 ## Zoom jest dynamiczny: jeden poziom do przemieszczania się i płynne przybliżenie, gdy Cienie
 ## są już przy graczu. Im więcej ich walczy naraz, tym słabsze przybliżenie.
+## W przerwie między falami, gdy postać pali, kamera podjeżdża blisko (`close_up`).
 ## Kamera reaguje tylko na Cienie w zasięgu walki (i tak widoczne na ekranie), więc nie
 ## zdradza tych, które dopiero nadchodzą z daleka.
 extends Node3D
@@ -28,12 +29,18 @@ const PER_ENEMY := 4.0
 const CALM_DELAY := 1.6
 ## tempo zmiany zoomu (1/s): powolne, żeby przejścia były płynne
 const ZOOM_RATE := 1.6
+## zbliżenie na postać w przerwie między falami (papieros)
+const CLOSE_UP_DIST := 11.0
+## powrót ze zbliżenia jest szybszy, bo zwykle wtedy zaczyna się walka
+const CLOSE_UP_OUT_RATE := 3.0
 
 var distance := TRAVEL_DIST
 var distance_target := TRAVEL_DIST
 var yaw_target := deg_to_rad(45.0)
 ## false = stała odległość (zrzuty testowe z --dist)
 var dynamic_zoom := true
+## true = zbliżenie na postać (main.gd włącza je na czas palenia)
+var close_up := false
 var _shake := 0.0
 var _calm := CALM_DELAY
 
@@ -84,13 +91,20 @@ func _process(delta: float) -> void:
 	rotation.y = yaw_target
 	if dynamic_zoom:
 		_update_zoom_target(delta)
-	distance = lerpf(distance, distance_target, 1.0 - exp(-ZOOM_RATE * delta))
+	var rate := ZOOM_RATE
+	if not close_up and distance < COMBAT_NEAR and distance < distance_target:
+		rate = CLOSE_UP_OUT_RATE
+	distance = lerpf(distance, distance_target, 1.0 - exp(-rate * delta))
 	_update_camera()
 
 
 ## Wybiera docelową odległość kamery na podstawie Cieni walczących tuż przy graczu.
 func _update_zoom_target(delta: float) -> void:
 	if target == null:
+		return
+	if close_up:
+		distance_target = CLOSE_UP_DIST
+		_calm = CALM_DELAY
 		return
 	var closest := 0.0  # waga najbliższego walczącego (0..1)
 	var total := 0.0    # suma wag, czyli "ilu ich walczy"
