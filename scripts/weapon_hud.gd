@@ -103,6 +103,7 @@ const ICONS := {
 var player: Player
 var rig: Node3D       # camera_rig.gd
 var view: CanvasLayer # pixel_view.gd
+var gamepad: Node     # gamepad.gd; z padem celownik idzie za prawą gałką
 
 var _aim := Vector2.ZERO
 var _aim_visible := false
@@ -150,28 +151,41 @@ func _update_aim() -> void:
 	_aim_visible = false
 	var weapon := player.current_weapon()
 	var pistol: bool = weapon != null and weapon.uses_cursor_aim()
+	var pad: bool = gamepad != null and gamepad.pad
 	# na pauzie (postać nie słucha sterowania) zwykły kursor do menu i bez celownika
 	var aiming := player.alive and player.controls_enabled
-	# z pistoletem celownik zastępuje kursor systemowy, więc ten chowamy
-	var mode := Input.MOUSE_MODE_HIDDEN if pistol and aiming and visible else Input.MOUSE_MODE_VISIBLE
+	# z bronią palną celownik zastępuje kursor systemowy, a z padem kursor nie jest potrzebny
+	var mode := Input.MOUSE_MODE_HIDDEN if (pistol or pad) and aiming and visible else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != mode:
 		Input.mouse_mode = mode
 	if not aiming or rig == null or view == null:
 		return
+	var cam: Camera3D = view.camera
 	var mouse := get_viewport().get_mouse_position()
 	if pistol:
-		# pistolet: celownik podąża za kursorem
-		_aim = mouse.floor()
+		if not pad:
+			# broń palna: celownik podąża za kursorem
+			_aim = mouse.floor()
+			_aim_visible = true
+			return
+		# na padzie celownik stoi w stałej odległości, w stronę prawej gałki
+		var target: Vector3 = gamepad.aim_point()
+		if cam.is_position_behind(target):
+			return
+		_aim = (cam.unproject_position(target) + view.rect.position).round()
 		_aim_visible = true
 		return
-	# miecz: celownik stoi przed graczem, w stronę kursora
-	var point = rig.mouse_to_ground(mouse)
-	var dir: Vector3 = player._dir_to(point)
-	if point == null or Vector2(point.x - player.global_position.x, point.z - player.global_position.z).length() < 0.3:
-		# kursor na samym graczu: celownik zostaje tam, gdzie patrzy postać
-		dir = player._dir_to(null)
+	# miecz: celownik stoi przed graczem, w stronę kursora albo prawej gałki
+	var dir: Vector3
+	if pad:
+		dir = gamepad.aim_dir()
+	else:
+		var point = rig.mouse_to_ground(mouse)
+		dir = player._dir_to(point)
+		if point == null or Vector2(point.x - player.global_position.x, point.z - player.global_position.z).length() < 0.3:
+			# kursor na samym graczu: celownik zostaje tam, gdzie patrzy postać
+			dir = player._dir_to(null)
 	var world: Vector3 = player.global_position + dir * AIM_DIST + Vector3(0, AIM_HEIGHT, 0)
-	var cam: Camera3D = view.camera
 	if cam.is_position_behind(world):
 		return
 	_aim = (cam.unproject_position(world) + view.rect.position).round()

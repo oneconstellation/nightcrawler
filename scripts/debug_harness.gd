@@ -12,6 +12,8 @@
 ##   --menu                          zostaje w menu głównym (inne flagi od razu startują grę)
 ##   --press=40:esc,60:down,70:enter sztuczne naciśnięcia klawiszy w podanych klatkach
 ##                                   (esc, enter, up, down, left, right, w, s, h)
+##                                   oraz pada: pad_a, pad_b, pad_square, pad_r1, pad_start,
+##                                   pad_up, pad_down, pad_share, pad_r2 (spust), pad_aim (prawa gałka chwilę w prawo)
 ##   --click=50:120,290              sztuczne kliknięcie lewym przyciskiem (piksele okna)
 extends Node
 
@@ -20,6 +22,9 @@ const Enemy = preload("res://scripts/enemy.gd")
 
 const KEYS := {"esc": KEY_ESCAPE, "enter": KEY_ENTER, "up": KEY_UP, "down": KEY_DOWN,
 	"left": KEY_LEFT, "right": KEY_RIGHT, "w": KEY_W, "s": KEY_S, "h": KEY_H, "v": KEY_V, "p": KEY_P}
+const PAD_BUTTONS := {"pad_a": JOY_BUTTON_A, "pad_b": JOY_BUTTON_B, "pad_square": JOY_BUTTON_X,
+	"pad_r1": JOY_BUTTON_RIGHT_SHOULDER, "pad_start": JOY_BUTTON_START,
+	"pad_up": JOY_BUTTON_DPAD_UP, "pad_down": JOY_BUTTON_DPAD_DOWN, "pad_share": JOY_BUTTON_BACK}
 
 var shot_path := ""
 var shot_frames := 0
@@ -81,6 +86,9 @@ func _init() -> void:
 		elif a.begins_with("--press="):
 			for item in a.substr(8).split(","):
 				var kv := item.split(":")
+				if kv[1].begins_with("pad_"):
+					_queue_pad(int(kv[0]), kv[1])
+					continue
 				var ev := InputEventKey.new()
 				ev.keycode = KEYS[kv[1]]
 				ev.physical_keycode = ev.keycode
@@ -117,6 +125,24 @@ func _queue_input(frame: int, ev: InputEvent) -> void:
 	if not _inputs.has(frame):
 		_inputs[frame] = []
 	_inputs[frame].append(ev)
+
+
+## Naciśnięcie na padzie: przycisk puszczany klatkę później, spust i prawa gałka
+## po 5 klatkach (celownik ma zostać w ostatnim kierunku).
+func _queue_pad(frame: int, name: String) -> void:
+	if PAD_BUTTONS.has(name):
+		for pressed in [true, false]:
+			var ev := InputEventJoypadButton.new()
+			ev.button_index = PAD_BUTTONS[name]
+			ev.pressed = pressed
+			_queue_input(frame + (0 if pressed else 1), ev)
+		return
+	var axis := JOY_AXIS_TRIGGER_RIGHT if name == "pad_r2" else JOY_AXIS_RIGHT_X
+	for value in [1.0, 0.0]:
+		var ev := InputEventJoypadMotion.new()
+		ev.axis = axis
+		ev.axis_value = value
+		_queue_input(frame + (0 if value > 0.0 else 5), ev)
 
 
 func _process(_delta: float) -> void:

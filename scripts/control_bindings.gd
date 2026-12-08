@@ -24,6 +24,22 @@ const ACTIONS := {
 	"toggle_help": ["Pomoc", KEY_H, KEY_F1],
 	"fullscreen": ["Pełny ekran", KEY_F11, 0],
 }
+## Stałe przypisania pada (nie zmienia się ich w opcjach). Liczba to przycisk,
+## Vector2i(oś, kierunek) to wychylenie gałki. Spusty (bieg, atak) obsługuje gamepad.gd.
+const PAD := {
+	"move_up": [Vector2i(JOY_AXIS_LEFT_Y, -1)],
+	"move_down": [Vector2i(JOY_AXIS_LEFT_Y, 1)],
+	"move_left": [Vector2i(JOY_AXIS_LEFT_X, -1)],
+	"move_right": [Vector2i(JOY_AXIS_LEFT_X, 1)],
+	"attack": [JOY_BUTTON_X],
+	"skill": [JOY_BUTTON_RIGHT_SHOULDER],
+	"weapon_prev": [JOY_BUTTON_DPAD_LEFT],
+	"weapon_next": [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_LEFT_SHOULDER],
+	"flashlight": [JOY_BUTTON_DPAD_UP],
+	"toggle_help": [JOY_BUTTON_BACK],
+}
+## martwa strefa gałki dla ruchu (domyślne 0,5 ucinałoby powolny marsz)
+const STICK_DEADZONE := 0.2
 const MOUSE_NAMES := ["", "LPM", "PPM", "Środkowy", "Kółko góra", "Kółko dół", "Kółko lewo", "Kółko prawo", "Boczny 1", "Boczny 2"]
 
 var slots := {}
@@ -112,6 +128,17 @@ func apply() -> void:
 				var mouse := InputEventMouseButton.new()
 				mouse.button_index = -code
 				InputMap.action_add_event(action, mouse)
+		for code in PAD.get(action, []):
+			if code is Vector2i:
+				var motion := InputEventJoypadMotion.new()
+				motion.axis = code.x
+				motion.axis_value = code.y
+				InputMap.action_add_event(action, motion)
+				InputMap.action_set_deadzone(action, STICK_DEADZONE)
+			else:
+				var button := InputEventJoypadButton.new()
+				button.button_index = code
+				InputMap.action_add_event(action, button)
 
 
 func hint(action: String) -> String:

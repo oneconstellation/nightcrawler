@@ -21,6 +21,8 @@ const UI_FONT = preload("res://fonts/Ithaca.ttf")
 const UI_FONT_SIZE := 16
 const Bindings = preload("res://scripts/control_bindings.gd")
 var bindings: Bindings
+const Gamepad = preload("res://scripts/gamepad.gd")
+var gamepad: Gamepad
 
 const Menu = preload("res://scripts/menu.gd")
 const Classes = preload("res://scripts/classes.gd")
@@ -65,6 +67,7 @@ var _game_time := 0.0
 func _ready() -> void:
 	debug = DebugHarness.new()
 	bindings = Bindings.new()
+	gamepad = Gamepad.new()
 	_setup_environment()
 
 	var nav := NavigationRegion3D.new()
@@ -119,6 +122,9 @@ func _ready() -> void:
 		rig.yaw_target = debug.yaw
 		rig.rotation.y = debug.yaw
 	player.camera = rig.camera
+	gamepad.player = player
+	gamepad.rig = rig
+	rig.aim_point = gamepad.aim_point
 	rig.attack_clicked.connect(func(point) -> void:
 		if state != State.PLAYING:
 			return
@@ -151,6 +157,16 @@ func _ready() -> void:
 	debug.player = player
 	debug.director = director
 	add_child(debug)
+	# ostatni węzeł dostaje zdarzenia jako pierwszy, więc pad widzi każde wejście,
+	# zanim menu albo gra je przechwycą
+	gamepad.menu_open = menu.is_open
+	gamepad.device_changed.connect(func(_pad: bool) -> void:
+		_refresh_help()
+		menu.queue_redraw())
+	gamepad.connection_changed.connect(_on_pad_connection_changed)
+	gamepad.connection_changed.connect(func(_c: bool) -> void: menu.queue_redraw())
+	add_child(gamepad)
+	_refresh_help()
 
 	if debug.skip_menu:
 		_start_game()
@@ -168,6 +184,7 @@ func _setup_menu() -> void:
 	add_child(layer)
 	menu = Menu.new()
 	menu.controls.bindings = bindings
+	menu.gamepad = gamepad
 	menu.option_text = _option_text
 	layer.add_child(menu)
 	menu.start_requested.connect(_start_game)
@@ -212,6 +229,7 @@ func _start_game(class_id := -1) -> void:
 	player.respawn()
 	rig.target = player
 	rig.snap()
+	gamepad.reset_aim()
 	if debug.dist > 0.0:
 		rig.distance = debug.dist
 		rig.distance_target = debug.dist
@@ -420,8 +438,19 @@ func _bake_navigation(region: NavigationRegion3D) -> void:
 
 
 func _refresh_help() -> void:
+	var pad := gamepad != null and gamepad.pad
 	var lines := PackedStringArray()
+	if pad:
+		lines.append("Lewa gałka – ruch")
+		lines.append("Prawa gałka – celowanie")
 	for action in Bindings.ACTIONS:
+		var keys := bindings.hint(action)
+		if pad:
+			if action.begins_with("move_"):
+				continue
+			keys = gamepad.hint(action, Bindings.PAD)
+			if keys.is_empty():
+				continue
 		var description: String = Bindings.ACTIONS[action][0]
 		match action:
 			"run":
@@ -430,8 +459,8 @@ func _refresh_help() -> void:
 				description += " (miecz: combo 3 cięć, broń palna: strzał)"
 			"skill":
 				description += " (odnowienie 2,5 s)"
-		lines.append("%s – %s" % [bindings.hint(action), description])
-	lines.append("Esc – pauza")
+		lines.append("%s – %s" % [keys, description])
+	lines.append("%s – pauza" % (gamepad.button_name(JOY_BUTTON_START) if pad else "Esc"))
 	help.text = "\n".join(lines)
 
 
@@ -454,7 +483,6 @@ func _setup_hud() -> void:
 	help.add_theme_constant_override("line_spacing", -3)
 	bindings.changed.connect(_refresh_help)
 	_refresh_help()
-	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\n         kula ognia: wybuch\n         kula burzy: przenika, razi piorunami\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
 	help.visible = false
 	layer.add_child(help)
 
@@ -463,6 +491,7 @@ func _setup_hud() -> void:
 	weapon_hud.player = player
 	weapon_hud.rig = rig
 	weapon_hud.view = view
+	weapon_hud.gamepad = gamepad
 	layer.add_child(weapon_hud)
 
 	var root := Control.new()
@@ -483,6 +512,7 @@ func _on_health_changed(_hp: float, _max_hp: float, damaged: bool) -> void:
 		var tw := vignette.create_tween()
 		tw.tween_property(vignette, "color:a", 0.0, 0.4)
 		rig.shake(0.6)
+		gamepad.rumble(0.5, 0.8, 0.25)
 
 
 ## Trafienie przeciwnika: na ułamek sekundy zatrzymuje grę (hitstop), żeby cios „siadł”.
@@ -491,9 +521,17 @@ func _on_hit_landed(strength: float) -> void:
 	if state != State.PLAYING:
 		return
 	rig.shake(0.25 + strength * 0.4)
+	gamepad.rumble(0.3 + strength * 0.4, 0.0, 0.08 + strength * 0.06)
 	# zegar systemowy, bo czas gry jest właśnie prawie zatrzymany
 	_hitstop_until = maxi(_hitstop_until, Time.get_ticks_msec() + int(30.0 + 40.0 * strength))
 	Engine.time_scale = 0.05
+
+
+## Pad podłączony albo odłączony; odłączenie w trakcie walki od razu pauzuje grę.
+func _on_pad_connection_changed(connected: bool) -> void:
+	_show_toast("pad podłączony" if connected else "pad odłączony")
+	if not connected and state == State.PLAYING and player.alive and not gamepad.pad:
+		_pause()
 
 
 func _show_toast(msg: String) -> void:
@@ -511,7 +549,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# reszta sterowania działa tylko w trakcie rozgrywki (menu obsługuje się samo)
 	if state != State.PLAYING:
 		return
-	if event.is_action_pressed("ui_cancel"):
+	# Kółko na padzie (ui_cancel) cofa w menu, ale w grze pauzuje tylko Options
+	if event.is_action_pressed("pause") or (event.is_action_pressed("ui_cancel") and not event is InputEventJoypadButton):
 		if player.alive:
 			_pause()
 		return
@@ -530,7 +569,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_fog"):
 		_on_option_changed("fog")
 	elif event.is_action_pressed("skill"):
-		var point = rig.mouse_to_ground(get_viewport().get_mouse_position())
+		var point = gamepad.aim_point()
 		var w := player.current_weapon()
 		if w == null or not w.has_skill():
 			_show_toast("Wir: wybierz miecz (1)" if player.weapons.has(Figure.Weapon.SWORD) \

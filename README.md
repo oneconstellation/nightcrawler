@@ -44,6 +44,25 @@ W **Opcje → Sterowanie** możesz zmienić przypisania klawiatury i myszy z men
 | Esc | pauza (w menu: powrót) |
 | W / S, Enter, mysz | poruszanie się po menu |
 
+### Pad
+
+DualShock 4 (i każdy pad rozpoznawany przez Godota, np. DualSense czy Xbox) działa od razu po podłączeniu, także w trakcie gry. Aktywne jest ostatnio użyte urządzenie: ruch gałką albo przycisk pada przełącza na pada, klawisz albo mysz z powrotem na klawiaturę. Pomoc i podpowiedzi w menu pokazują przyciski aktywnego urządzenia. Odłączenie pada w trakcie walki pauzuje grę. Przyciski pada są stałe (nie zmienia się ich w opcjach); **Opcje → Pad** pokazuje nazwę wykrytego pada i zarys DualShocka 4 z akcjami podpisanymi przy przyciskach (rysunek: `art/dualshock4.svg`, wypiekany do PNG przez `tools/bake_pad_image.gd`).
+
+| Przycisk (PS / Xbox) | Akcja |
+|---|---|
+| Lewa gałka | ruch |
+| Prawa gałka | celowanie niezależne od ruchu: po puszczeniu gałki celownik zostaje w ostatnim kierunku (na początku rozgrywki w stronę, w którą patrzy postać); celownik broni palnej stoi 6 m od postaci |
+| R2 / RT, Kwadrat / X | atak |
+| L2 / LT | bieg |
+| R1 / RB | Wir |
+| Krzyżak ← / →, L1 / LB | poprzednia / następna broń |
+| Krzyżak ↑ | latarka |
+| Share / View | pomoc |
+| Options / Menu | pauza (na pauzie: wznów) |
+| Krzyżak lub lewa gałka, Krzyżyk / A, Kółko / B | poruszanie się po menu, zatwierdzanie, powrót |
+
+Pad wibruje przy trafieniu przeciwnika (słabiej) i przy otrzymaniu obrażeń (mocniej).
+
 ## Co jest w środku
 
 - **Menu i przebieg gry** (`scripts/menu.gd`, stany w `scripts/main.gd`): menu główne (Nowa gra, Opcje, Wyjdź)
