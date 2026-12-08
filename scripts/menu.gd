@@ -1,7 +1,8 @@
 ## Menu główne, wybór klasy, pauza i opcje: jedna lista pozycji rysowana fontem interfejsu.
 ## Przy wyborze klasy po prawej stronie obraca się podgląd postaci (osobny mały świat 3D
 ## w SubViewporcie), a pod nim nazwa klasy i opis.
-## Sterowanie klawiaturą (W/S albo strzałki, Enter, Esc) i myszą (najechanie, klik).
+## Sterowanie klawiaturą (W/S albo strzałki, Enter, Esc), myszą (najechanie, klik)
+## i padem (krzyżak albo lewa gałka, Krzyżyk zatwierdza, Kółko cofa, Options wznawia z pauzy).
 ## Samo niczego w grze nie zmienia: wysyła sygnały, a main.gd decyduje, co zrobić.
 ## Działa także przy wstrzymanym drzewie sceny (pauza).
 extends Control
@@ -15,14 +16,17 @@ signal quit_requested
 ## gracz zmienił opcję o tym identyfikatorze (przełączenie albo następna wartość)
 signal option_changed(id: String)
 
-enum Screen { NONE, MAIN, CLASS, PAUSE, OPTIONS, CONTROLS }
+enum Screen { NONE, MAIN, CLASS, PAUSE, OPTIONS, CONTROLS, PAD }
 
 const ControlsPanel = preload("res://scripts/controls_panel.gd")
 var controls := ControlsPanel.new()
+## gamepad.gd (podaje main.gd): z padem podpowiedzi na dole pokazują jego przyciski
+var gamepad: Node
 
 const FONT = preload("res://fonts/Ithaca.ttf")
 const Classes = preload("res://scripts/classes.gd")
 const Figure = preload("res://scripts/figure.gd")
+const PadDiagram = preload("res://scripts/pad_diagram.gd")
 ## font jest ostry tylko w wielokrotnościach 16 px
 const TEXT := 16
 const HEADING := 32
@@ -53,7 +57,11 @@ const ITEMS := {
 		{"id": "fog", "label": "Mgła wolumetryczna", "option": true},
 		{"id": "palette", "label": "Paleta kolorów", "option": true},
 		{"id": "controls", "label": "Sterowanie"},
+		{"id": "pad", "label": "Pad"},
 		{"id": "back", "label": "Wróć"},
+	],
+	Screen.PAD: [
+		{"id": "pad_back", "label": "Wróć"},
 	],
 }
 
@@ -166,10 +174,12 @@ func _input(event: InputEvent) -> void:
 		# kliknięcia i kółko nie przechodzą do gry pod spodem
 		get_viewport().set_input_as_handled()
 		return
-	if not (event is InputEventKey) or not event.pressed:
+	# klawisze, przyciski pada i kroki z gałki (gamepad.gd wysyła je jako akcje ui_*)
+	if not (event is InputEventKey or event is InputEventJoypadButton or event is InputEventAction) \
+			or not event.is_pressed():
 		return
-	var key: int = (event as InputEventKey).physical_keycode
-	if event.is_action("ui_cancel"):
+	var key: int = event.physical_keycode if event is InputEventKey else 0
+	if event.is_action("ui_cancel") or (screen == Screen.PAUSE and InputMap.has_action("pause") and event.is_action("pause")):
 		if not event.is_echo():
 			_cancel()
 	elif event.is_action("ui_up") or key == KEY_W:
@@ -193,6 +203,8 @@ func _cancel() -> void:
 			resume_requested.emit()
 		Screen.OPTIONS:
 			open(_options_parent)
+		Screen.PAD:
+			open(Screen.OPTIONS)
 		Screen.CLASS:
 			open(Screen.MAIN)
 
@@ -216,6 +228,10 @@ func _activate(item: Dictionary) -> void:
 			open(Screen.OPTIONS)
 		"controls":
 			open(Screen.CONTROLS)
+		"pad":
+			open(Screen.PAD)
+		"pad_back":
+			open(Screen.OPTIONS)
 		"back":
 			open(_options_parent)
 		_:
@@ -242,9 +258,11 @@ func _draw() -> void:
 	if screen == Screen.CONTROLS:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.04, 0.98))
 		return
-	var in_game := screen == Screen.PAUSE or (screen == Screen.OPTIONS and _options_parent == Screen.PAUSE)
+	var in_game := screen == Screen.PAUSE or (screen in [Screen.OPTIONS, Screen.PAD] and _options_parent == Screen.PAUSE)
 	# na pauzie przyciemnienie, przez które widać palącą postać; w menu głównym lżejsze
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, 0.45 if in_game else 0.3))
+	# na ekranie pada mocniej, bo podpisy przy przyciskach leżą na tle miasta
+	var dim := 0.65 if screen == Screen.PAD else (0.45 if in_game else 0.3)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, dim))
 
 	var y := roundf(size.y * 0.3)
 	match screen:
@@ -263,6 +281,8 @@ func _draw() -> void:
 			_text(Vector2(LEFT, y), "OPCJE", HEADING, CREAM)
 			y += 6.0
 			draw_rect(Rect2(LEFT, y, 80, 1), BRASS)
+		Screen.PAD:
+			y = _draw_pad_screen()
 		Screen.CLASS:
 			_text(Vector2(LEFT, y), "WYBIERZ KLASĘ", HEADING, CREAM)
 			y += 6.0
@@ -297,16 +317,38 @@ func _draw() -> void:
 		_rects.append(Rect2(LEFT - 18.0, y - 14.0, row_width + 26.0, ROW))
 		y += ROW
 
-	var hint := "W / S – wybór      Enter – zatwierdź"
+	var pad: bool = gamepad != null and gamepad.pad
+	var choose := "Krzyżak – wybór" if pad else "W / S – wybór"
+	var accept: String = gamepad.button_name(JOY_BUTTON_A) if pad else "Enter"
+	var cancel: String = gamepad.button_name(JOY_BUTTON_B) if pad else "Esc"
+	var hint := "%s      %s – zatwierdź" % [choose, accept]
 	if screen == Screen.OPTIONS:
-		hint = "W / S – wybór      Enter – zmień      Esc – wróć"
+		hint = "%s      %s – zmień      %s – wróć" % [choose, accept, cancel]
+	elif screen == Screen.PAD:
+		hint = "%s – wróć" % cancel
 	elif screen == Screen.CLASS:
-		hint = "W / S – wybór      Enter – graj      Esc – wróć"
+		hint = "%s      %s – graj      %s – wróć" % [choose, accept, cancel]
 	elif screen == Screen.PAUSE:
-		hint = "W / S – wybór      Enter – zatwierdź"
+		hint = "%s      %s – zatwierdź      %s – wznów" % [choose, accept, cancel]
 	# w prawym dolnym rogu, bo lewy zajmuje zegarek z paskami
 	var hint_w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
 	_text(Vector2(size.x - hint_w - 12.0, size.y - 10.0), hint, TEXT, DIM)
+
+
+## Ekran „Pad”: tytuł, wykryty pad i jego rysunek z akcjami. Zwraca wysokość, od której
+## rysuje się lista pozycji (sam „Wróć” pod rysunkiem).
+func _draw_pad_screen() -> float:
+	var y := 40.0
+	_text(Vector2(LEFT, y), "PAD", HEADING, CREAM)
+	y += 6.0
+	draw_rect(Rect2(LEFT, y, 80, 1), BRASS)
+	var pad_name: String = gamepad.pad_name() if gamepad else ""
+	var status := "Wykryto: %s" % pad_name if not pad_name.is_empty() \
+		else "Nie wykryto pada. Po podłączeniu działa od razu."
+	_text(Vector2(LEFT, y + 20.0), status, TEXT, DIM)
+	var top := roundf(maxf(y + 60.0, size.y * 0.5 - 50.0))
+	PadDiagram.draw(self, Vector2(roundf(size.x * 0.5), top))
+	return maxf(top + 140.0, size.y - 70.0)
 
 
 ## Prawa kolumna wyboru klasy: podgląd postaci, pod nim nazwa klasy i opis.

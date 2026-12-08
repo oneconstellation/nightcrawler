@@ -84,6 +84,10 @@ func _ready() -> void:
 	defaults.text = "Przywróć domyślne"
 	commands.add_child(defaults)
 	defaults.pressed.connect(func(): result(bindings.reset()))
+	var pad_note := Label.new()
+	pad_note.text = "Przyciski pada są stałe: lista w pomocy w grze."
+	pad_note.add_theme_color_override("font_color", Color(0.62, 0.66, 0.74, 0.8))
+	footer.add_child(pad_note)
 	var leave := Button.new()
 	leave.text = "Wróć"
 	commands.add_child(leave)
@@ -190,6 +194,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		else:
 			return
+	elif event is InputEventJoypadButton and event.pressed and event.is_action("ui_cancel"):
+		# Kółko na padzie działa jak Esc; przypisań pada nie zmienia się tutaj
+		if active:
+			finish()
+		else:
+			back.emit()
 	elif active and event is InputEventMouseButton and event.pressed:
 		# Other fields and commands stay clickable while a conflict is pending.
 		if event.button_index == MOUSE_BUTTON_LEFT:

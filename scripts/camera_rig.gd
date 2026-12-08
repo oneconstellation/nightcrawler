@@ -9,6 +9,8 @@ extends Node3D
 const Enemy = preload("res://scripts/enemy.gd")
 
 signal attack_clicked(position)
+## punkt celowania, gdy atak nie przyszedł z myszy (pad, klawisz): main.gd podaje gamepad.aim_point
+var aim_point := Callable()
 
 const PITCH := deg_to_rad(-50.0)
 
@@ -135,7 +137,9 @@ func mouse_to_ground(screen_pos: Vector2):
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("attack"):
-		var cursor := get_viewport().get_mouse_position()
 		if event is InputEventMouseButton:
-			cursor = event.position
-		attack_clicked.emit(mouse_to_ground(cursor))
+			attack_clicked.emit(mouse_to_ground(event.position))
+		elif aim_point.is_valid():
+			attack_clicked.emit(aim_point.call())
+		else:
+			attack_clicked.emit(mouse_to_ground(get_viewport().get_mouse_position()))
