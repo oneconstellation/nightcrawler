@@ -60,6 +60,7 @@ var _casings: Array[Dictionary] = []  # {mesh, velocity, age, spin}
 var _casing_mesh: BoxMesh
 var _casing_mat: StandardMaterial3D
 var _spark_mat: StandardMaterial3D
+var _spark_nodes: Array[Dictionary] = []  # {node, age}
 var _audio: AudioStreamPlayer
 var _shots: Array[AudioStreamWAV] = []
 
@@ -180,6 +181,11 @@ func cooldown_ratio() -> float:
 	return _cooldown / fire_delay
 
 
+## Pauza: broń opada od razu. Strzał kliknięty jeszcze przed pauzą wychodzi normalnie.
+func cancel_attack() -> void:
+	_since_shot = maxf(_since_shot, AIM_HOLD)
+
+
 ## Ruch gracza kończy celowanie (broń opada).
 func cancel_aim() -> void:
 	if not active:
@@ -187,8 +193,11 @@ func cancel_aim() -> void:
 
 
 func update(delta: float) -> void:
-	_clock += delta
-	_cooldown = maxf(_cooldown - delta, 0.0)
+	# efekty strzału (smuga, błysk, łuski, iskry) na pauzie wiszą w powietrzu
+	var fx := fx_delta(delta)
+	_clock += fx
+	if not paused:
+		_cooldown = maxf(_cooldown - delta, 0.0)
 	_since_shot += delta
 	_recoil *= exp(-16.0 * delta)
 	if aiming:
@@ -206,7 +215,8 @@ func update(delta: float) -> void:
 		_apply_pose()
 		_shoot()
 
-	_update_effects(delta)
+	_update_effects(fx)
+	_update_sparks(fx)
 
 
 func _apply_pose() -> void:
@@ -399,7 +409,20 @@ func _sparks(pos: Vector3, normal: Vector3, c0 := Color(1.0, 0.95, 0.7), c1 := C
 	add_child(p)
 	p.global_position = pos + normal * 0.05
 	p.emitting = true
-	get_tree().create_timer(0.8).timeout.connect(p.queue_free)
+	# sprzątane według wieku liczonego czasem efektów, żeby nie znikały w trakcie pauzy
+	_spark_nodes.append({"node": p, "age": 0.0})
+
+
+## Iskry na pauzie stoją (zerowa prędkość symulacji); po 0,8 s są usuwane.
+func _update_sparks(fx: float) -> void:
+	for i in range(_spark_nodes.size() - 1, -1, -1):
+		var s := _spark_nodes[i]
+		var p: CPUParticles3D = s.node
+		p.speed_scale = 1.0 if fx > 0.0 else 0.0
+		s.age += fx
+		if s.age > 0.8:
+			p.queue_free()
+			_spark_nodes.remove_at(i)
 
 
 ## Huk: ostry trzask szumu, niskie uderzenie i dwa echa odbite od ulicy.

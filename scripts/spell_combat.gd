@@ -100,6 +100,12 @@ func on_owner_moved() -> void:
 		_since_cast = maxf(_since_cast, AIM_HOLD)
 
 
+## Pauza: ręka opada, a rzut, który jeszcze nie wyleciał, przepada.
+func cancel_attack() -> void:
+	_pending = false
+	_since_cast = maxf(_since_cast, AIM_HOLD)
+
+
 func cooldown_ratio() -> float:
 	return _cooldown / cast_delay
 
@@ -114,7 +120,8 @@ func reset() -> void:
 
 
 func update(delta: float) -> void:
-	_cooldown = maxf(_cooldown - delta, 0.0)
+	if not paused:
+		_cooldown = maxf(_cooldown - delta, 0.0)
 	_since_cast += delta
 	_push *= exp(-14.0 * delta)
 	if aiming:
@@ -173,7 +180,8 @@ func _launch() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _orbs.is_empty():
+	# na pauzie kule wiszą w powietrzu razem z zatrzymanymi Cieniami
+	if _orbs.is_empty() or paused:
 		return
 	var space := figure.get_world_3d().direct_space_state
 	var enemies := figure.get_tree().get_nodes_in_group("enemies")

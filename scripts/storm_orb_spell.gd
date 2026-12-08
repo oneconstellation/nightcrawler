@@ -130,7 +130,7 @@ func _add_bolt(a: Vector3, b: Vector3) -> void:
 
 func update(delta: float) -> void:
 	super(delta)
-	_clock += delta
+	_clock += fx_delta(delta)
 	_draw_bolts()
 
 

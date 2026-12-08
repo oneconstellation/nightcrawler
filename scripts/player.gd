@@ -15,6 +15,7 @@ const ShotgunCombat = preload("res://scripts/shotgun_combat.gd")
 const FireballSpell = preload("res://scripts/fireball_spell.gd")
 const StormOrbSpell = preload("res://scripts/storm_orb_spell.gd")
 const Classes = preload("res://scripts/classes.gd")
+const Smoking = preload("res://scripts/smoking.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
 signal avatar_changed(message: String)
@@ -37,6 +38,9 @@ const STAMINA_REGEN_DELAY := 0.8
 const STAMINA_RECOVER := 30.0
 ## po trafieniu krótka nietykalność, żeby kilku przeciwników nie zbiło gracza w jednej klatce
 const INVULN_TIME := 0.45
+## nietykalność po wyjściu z pauzy: Cień zatrzymany w pół ciosu kończy go od razu,
+## a postać jeszcze pstryka niedopałkiem i wyjmuje broń
+const RESUME_INVULN := 0.8
 
 @export var walk_speed := 3.0
 @export var run_multiplier := 2.2
@@ -45,11 +49,15 @@ var agent: NavigationAgent3D
 var visual: Node3D
 var flashlight: SpotLight3D
 var footsteps: Node
+## papieros w przerwach od walki (chowa broń po chwili bezczynności)
+var smoking: Smoking
 ## bronie bieżącej klasy: rodzaj (Figure.Weapon) -> WeaponCombat, w kolejności klawiszy 1 / 2 / 3;
 ## wszystkie żyją cały czas, bo efekty (smugi, łuski, opadanie ręki) trwają jeszcze po zmianie broni
 var weapons := {}
 ## bronie wszystkich klas (main.gd podłącza do nich wstrząs kamery i hitstop)
 var all_weapons := {}
+## false na pauzie: postać stoi i nie słucha klawiszy (pali papierosa); ustawia `set_paused`
+var controls_enabled := true
 ## false w trybie testowym, żeby sztuczne kliknięcia nie nadpisywały ustawień gracza
 var save_enabled := true
 ## kamera z widoku pikselowego (żyje w SubViewporcie, więc nie ma jej w get_viewport())
@@ -101,6 +109,9 @@ func _ready() -> void:
 	for w: WeaponCombat in all_weapons.values():
 		w.figure = visual
 		add_child(w)
+	smoking = Smoking.new()
+	smoking.figure = visual
+	add_child(smoking)
 	_apply_class()
 
 	agent = NavigationAgent3D.new()
@@ -141,6 +152,21 @@ func set_destination(p: Vector3) -> void:
 	_has_target = true
 
 
+## Pauza: postać staje i zapala, trwający atak się kończy, a stamina, odnowienia broni
+## i nietykalność stoją. Wznowienie: niedopałek na ziemię, broń do ręki i chwila ochrony.
+func set_paused(on: bool) -> void:
+	controls_enabled = not on
+	for w: WeaponCombat in weapons.values():
+		w.paused = on
+		if on:
+			w.cancel_attack()
+	if on:
+		smoking.light_up()
+	else:
+		smoking.put_out()
+		_invuln = maxf(_invuln, RESUME_INVULN)
+
+
 func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 
@@ -168,6 +194,7 @@ func _apply_class() -> void:
 func select_weapon(kind: int) -> void:
 	if not weapons.has(kind):
 		return
+	smoking.interrupt()
 	weapon = kind
 	Figure.set_weapon(visual, weapon)
 	_save_settings()
@@ -204,6 +231,8 @@ func attack_at(point) -> bool:
 	if w == null:
 		return false
 	_has_target = false
+	# broń wraca do ręki w tej samej klatce, więc strzał nie czeka na animację
+	smoking.interrupt()
 	w.attack(_dir_to(point))
 	return true
 
@@ -215,6 +244,7 @@ func skill_at(point) -> bool:
 	var w := current_weapon()
 	if w == null or not w.has_skill():
 		return false
+	smoking.interrupt()
 	# Wir nie przerywa marszu: kręci się w kierunku ruchu albo w stronę kursora
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	return w.skill(flat.normalized() if flat.length() > 0.5 else _dir_to(point))
@@ -234,6 +264,7 @@ func take_damage(amount: float, dir: Vector3) -> void:
 		return
 	hp = maxf(hp - amount, 0.0)
 	_invuln = INVULN_TIME
+	smoking.interrupt()
 	dir.y = 0.0
 	_knock = dir.normalized() * 6.0
 	health_changed.emit(hp, MAX_HP, true)
@@ -244,6 +275,7 @@ func take_damage(amount: float, dir: Vector3) -> void:
 func _die() -> void:
 	alive = false
 	_dead_t = 0.0
+	smoking.interrupt()
 	_has_target = false
 	died.emit()
 
@@ -267,6 +299,7 @@ func set_active(on: bool) -> void:
 func respawn() -> void:
 	alive = true
 	_death_reported = false
+	smoking.reset()
 	hp = MAX_HP
 	stamina = MAX_STAMINA
 	exhausted = false
@@ -342,9 +375,12 @@ func _physics_process(delta: float) -> void:
 	if not alive:
 		_dead_process(delta)
 		return
-	_invuln = maxf(_invuln - delta, 0.0)
+	if controls_enabled:
+		_invuln = maxf(_invuln - delta, 0.0)
 	_knock *= exp(-10.0 * delta)
-	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var input_dir := Vector2.ZERO
+	if controls_enabled:
+		input_dir = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var dir := Vector3.ZERO
 
 	if input_dir.length() > 0.1 and camera:
@@ -357,7 +393,7 @@ func _physics_process(delta: float) -> void:
 		right.y = 0.0
 		right = right.normalized()
 		dir = (right * input_dir.x - fwd * input_dir.y).normalized()
-	elif _has_target:
+	elif _has_target and controls_enabled:
 		if agent.is_navigation_finished():
 			_has_target = false
 		else:
@@ -374,7 +410,9 @@ func _physics_process(delta: float) -> void:
 		lunge += w.lunge_velocity()
 	# biegnie tylko wtedy, gdy faktycznie się porusza i ma na to siłę
 	var running := Input.is_action_pressed("run") and dir != Vector3.ZERO and not attacking and not exhausted
-	_update_stamina(running, delta)
+	# na pauzie stamina stoi (nie odnawia się w czasie palenia)
+	if controls_enabled:
+		_update_stamina(running, delta)
 	var speed := walk_speed * (run_multiplier if running else 1.0)
 	var target_vel := dir * speed
 	if attacking:
@@ -409,8 +447,11 @@ func _physics_process(delta: float) -> void:
 		to_cam.y = 0.0
 		rim.global_position = global_position + to_cam.normalized() * 1.3 + Vector3(0, 1.5, 0)
 	_phase = Figure.animate(visual, _phase, 0.0 if attacking else flat.length(), delta, walk_speed, walk_speed * run_multiplier)
+	var busy := false
 	for w: WeaponCombat in weapons.values():
 		w.update(delta)
+		busy = busy or w.holds_facing() or w.blocks_movement()
+	smoking.update(delta, busy)
 	var step := Figure.step_index(_phase)
 	if step != _step:
 		_step = step

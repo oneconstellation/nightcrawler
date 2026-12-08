@@ -228,8 +228,8 @@ func _draw() -> void:
 	if screen == Screen.NONE:
 		return
 	var in_game := screen == Screen.PAUSE or (screen == Screen.OPTIONS and _options_parent == Screen.PAUSE)
-	# w grze mocne przyciemnienie zatrzymanego kadru, w menu głównym tylko lekkie
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, 0.62 if in_game else 0.3))
+	# na pauzie przyciemnienie, przez które widać palącą postać; w menu głównym lżejsze
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, 0.45 if in_game else 0.3))
 
 	var y := roundf(size.y * 0.3)
 	match screen:
