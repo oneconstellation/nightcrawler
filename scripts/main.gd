@@ -19,6 +19,9 @@ const DebugHarness = preload("res://scripts/debug_harness.gd")
 ## font pikselowy narysowany pod 16 px: ostry tylko w tym rozmiarze i jego wielokrotnościach
 const UI_FONT = preload("res://fonts/Ithaca.ttf")
 const UI_FONT_SIZE := 16
+const Bindings = preload("res://scripts/control_bindings.gd")
+var bindings: Bindings
+
 const Menu = preload("res://scripts/menu.gd")
 const Classes = preload("res://scripts/classes.gd")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -61,7 +64,7 @@ var _game_time := 0.0
 
 func _ready() -> void:
 	debug = DebugHarness.new()
-	_setup_input()
+	bindings = Bindings.new()
 	_setup_environment()
 
 	var nav := NavigationRegion3D.new()
@@ -164,6 +167,7 @@ func _setup_menu() -> void:
 	layer.layer = 10
 	add_child(layer)
 	menu = Menu.new()
+	menu.controls.bindings = bindings
 	menu.option_text = _option_text
 	layer.add_child(menu)
 	menu.start_requested.connect(_start_game)
@@ -415,6 +419,22 @@ func _bake_navigation(region: NavigationRegion3D) -> void:
 	region.bake_navigation_mesh(false)
 
 
+func _refresh_help() -> void:
+	var lines := PackedStringArray()
+	for action in Bindings.ACTIONS:
+		var description: String = Bindings.ACTIONS[action][0]
+		match action:
+			"run":
+				description += " (zużywa staminę)"
+			"attack":
+				description += " (miecz: combo 3 cięć, broń palna: strzał)"
+			"skill":
+				description += " (odnowienie 2,5 s)"
+		lines.append("%s – %s" % [bindings.hint(action), description])
+	lines.append("Esc – pauza")
+	help.text = "\n".join(lines)
+
+
 func _setup_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -432,6 +452,8 @@ func _setup_hud() -> void:
 	help.add_theme_font_override("font", UI_FONT)
 	help.add_theme_font_size_override("font_size", UI_FONT_SIZE)
 	help.add_theme_constant_override("line_spacing", -3)
+	bindings.changed.connect(_refresh_help)
+	_refresh_help()
 	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\n         kula ognia: wybuch\n         kula burzy: przenika, razi piorunami\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
 	help.visible = false
 	layer.add_child(help)
@@ -480,6 +502,8 @@ func _show_toast(msg: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if menu and menu.screen == Menu.Screen.CONTROLS:
+		return
 	if event.is_action_pressed("fullscreen"):
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -491,14 +515,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if player.alive:
 			_pause()
 		return
-	# kółko myszy zmienia broń
-	if event is InputEventMouseButton and event.pressed \
-			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		# touchpad sypie zdarzeniami, więc najwyżej jedna zmiana na 150 ms
-		var now := Time.get_ticks_msec()
-		if now - _last_wheel > 150:
+	if event.is_action_pressed("weapon_prev") or event.is_action_pressed("weapon_next"):
+		if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+			var now := Time.get_ticks_msec()
+			if now - _last_wheel <= 150:
+				return
 			_last_wheel = now
-			player.cycle_weapon(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+		player.cycle_weapon(-1 if event.is_action_pressed("weapon_prev") else 1)
 		return
 	if event.is_action_pressed("flashlight"):
 		player.toggle_flashlight()
