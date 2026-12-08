@@ -15,7 +15,7 @@ signal quit_requested
 ## gracz zmienił opcję o tym identyfikatorze (przełączenie albo następna wartość)
 signal option_changed(id: String)
 
-enum Screen { NONE, MAIN, PAUSE, OPTIONS, CONTROLS }
+enum Screen { NONE, MAIN, CLASS, PAUSE, OPTIONS, CONTROLS }
 
 const ControlsPanel = preload("res://scripts/controls_panel.gd")
 var controls := ControlsPanel.new()
