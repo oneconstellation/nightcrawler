@@ -56,7 +56,7 @@ func run() -> void:
 	menu.open(Menu.Screen.PAUSE)
 	tap(KEY_DOWN)
 	tap(KEY_ENTER)
-	for i in 3:
+	for i in 2:
 		tap(KEY_DOWN)
 	tap(KEY_ENTER)
 	await process_frame
