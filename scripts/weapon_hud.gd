@@ -1,7 +1,7 @@
 ## HUD w lewym dolnym rogu, w stylu kieszonkowego zegarka: mosiężna tarcza z ikoną wybranej
 ## broni, obok grawerowana listwa życia z podziałką i cienka listwa staminy.
 ## Odnowienie broni to wskazówka cofająca się po tarczy do godziny 12 (za nią gaśnie poświata).
-## Do tego mały celownik: z mieczem stoi przed graczem w stronę kursora, z bronią palną
+## Do tego mały celownik: z mieczem stoi przed graczem w stronę kursora, z bronią palną i czarami
 ## zastępuje kursor. Rysowane w jednostkach bazowych ekranu, czyli w pikselach renderu,
 ## więc wszystko trzyma siatkę pixel artu.
 extends Control
@@ -66,6 +66,38 @@ const ICONS := {
 		".##...#...#..........",
 		"......#####..........",
 	],
+	# kula z płomieniami ciągnącymi się w lewo w górę
+	Figure.Weapon.FIREBALL: [
+		"#..#.........",
+		".#..##.......",
+		"..##.####....",
+		"#..#######...",
+		".##.########.",
+		"...##########",
+		"..###########",
+		"..####...####",
+		"..###.....###",
+		"..###.....###",
+		"..####...####",
+		"...#########.",
+		"....#######..",
+		"......###....",
+	],
+	# kula przecięta błyskawicą
+	Figure.Weapon.STORM_ORB: [
+		"....#####....",
+		"..###...###..",
+		".##....#..##.",
+		".#....##...#.",
+		"##...##....##",
+		"#...######..#",
+		"#.....##....#",
+		"##...##....##",
+		".#..##.....#.",
+		".##.#.....##.",
+		"..###...###..",
+		"....#####....",
+	],
 }
 
 var player: Player
@@ -118,11 +150,13 @@ func _update_aim() -> void:
 	_aim_visible = false
 	var weapon := player.current_weapon()
 	var pistol: bool = weapon != null and weapon.uses_cursor_aim()
+	# na pauzie (postać nie słucha sterowania) zwykły kursor do menu i bez celownika
+	var aiming := player.alive and player.controls_enabled
 	# z pistoletem celownik zastępuje kursor systemowy, więc ten chowamy
-	var mode := Input.MOUSE_MODE_HIDDEN if pistol and player.alive and visible else Input.MOUSE_MODE_VISIBLE
+	var mode := Input.MOUSE_MODE_HIDDEN if pistol and aiming and visible else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != mode:
 		Input.mouse_mode = mode
-	if not player.alive or rig == null or view == null:
+	if not aiming or rig == null or view == null:
 		return
 	var mouse := get_viewport().get_mouse_position()
 	if pistol:

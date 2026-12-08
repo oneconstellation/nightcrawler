@@ -6,7 +6,8 @@
 ##   --walk=x,z [--run]              gracz idzie (biegnie) do punktu
 ##   --combo=30,45,s80               klatki kliknięć ataku; "s" = umiejętność
 ##   --enemy-near=N                  N Cieni od razu obok gracza, w pościgu
-##   --weapon=K --dist=M --yaw=°     broń, stała odległość i kąt kamery
+##   --weapon=K --dist=M --yaw=°     broń (Figure.Weapon: 1–3 Łowca, 4–5 czary Zaklinacza;
+##                                   wybiera też klasę), stała odległość i kąt kamery
 ##   --clean --no-enemies --stats    bez HUD-u, bez Cieni, statystyki co 5 s
 ##   --menu                          zostaje w menu głównym (inne flagi od razu startują grę)
 ##   --press=40:esc,60:down,70:enter sztuczne naciśnięcia klawiszy w podanych klatkach

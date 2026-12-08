@@ -1,10 +1,13 @@
-## Menu główne, pauza i opcje: jedna lista pozycji rysowana fontem interfejsu.
+## Menu główne, wybór klasy, pauza i opcje: jedna lista pozycji rysowana fontem interfejsu.
+## Przy wyborze klasy po prawej stronie obraca się podgląd postaci (osobny mały świat 3D
+## w SubViewporcie), a pod nim nazwa klasy i opis.
 ## Sterowanie klawiaturą (W/S albo strzałki, Enter, Esc) i myszą (najechanie, klik).
 ## Samo niczego w grze nie zmienia: wysyła sygnały, a main.gd decyduje, co zrobić.
 ## Działa także przy wstrzymanym drzewie sceny (pauza).
 extends Control
 
-signal start_requested
+## nowa gra wybraną klasą (classes.gd)
+signal start_requested(class_id: int)
 signal resume_requested
 ## wyjście z rozgrywki do menu głównego
 signal menu_requested
@@ -18,6 +21,8 @@ const ControlsPanel = preload("res://scripts/controls_panel.gd")
 var controls := ControlsPanel.new()
 
 const FONT = preload("res://fonts/Ithaca.ttf")
+const Classes = preload("res://scripts/classes.gd")
+const Figure = preload("res://scripts/figure.gd")
 ## font jest ostry tylko w wielokrotnościach 16 px
 const TEXT := 16
 const HEADING := 32
@@ -25,6 +30,8 @@ const TITLE := 48
 const ROW := 20
 const LEFT := 48.0
 const VALUE_X := 230.0
+## podgląd postaci w pikselach renderu (rysowany 1:1, więc trzyma siatkę pixel artu)
+const PREVIEW_SIZE := Vector2i(112, 144)
 
 const CREAM := Color(0.945, 0.9, 0.78)
 const BRASS := Color(0.79, 0.64, 0.35)
@@ -33,7 +40,7 @@ const SHADOW := Color(0.0, 0.0, 0.02, 0.85)
 
 const ITEMS := {
 	Screen.MAIN: [
-		{"id": "start", "label": "Start"},
+		{"id": "new_game", "label": "Nowa gra"},
 		{"id": "options", "label": "Opcje"},
 		{"id": "quit", "label": "Wyjdź"},
 	],
@@ -45,7 +52,6 @@ const ITEMS := {
 	Screen.OPTIONS: [
 		{"id": "fog", "label": "Mgła wolumetryczna", "option": true},
 		{"id": "palette", "label": "Paleta kolorów", "option": true},
-		{"id": "umbrella", "label": "Kolor parasola", "option": true},
 		{"id": "controls", "label": "Sterowanie"},
 		{"id": "back", "label": "Wróć"},
 	],
@@ -56,14 +62,20 @@ var screen := Screen.NONE
 var last_score := -1
 ## main.gd podaje tu aktualną wartość opcji jako tekst: func(id: String) -> String
 var option_text := Callable()
-## opcjonalna próbka koloru obok wartości: func(id: String) -> Color albo null
-var option_swatch := Callable()
+## klasa zaznaczona po wejściu w wybór klasy (main.gd wpisuje ostatnio graną)
+var class_choice := 0
 
 var _selected := 0
 ## ekran, do którego wraca „Wróć” z opcji
 var _options_parent := Screen.MAIN
 ## prostokąty pozycji z ostatniego rysowania, do obsługi myszy
 var _rects: Array[Rect2] = []
+## podgląd postaci: osobny świat z kamerą, światłami i jedną sylwetką na klasę
+var _preview: SubViewport
+var _preview_figures: Array[Node3D] = []
+var _preview_t := 0.0
+## klasa w podglądzie (zostaje, gdy zaznaczone jest „Wróć”)
+var _shown_class := 0
 
 
 func _ready() -> void:
@@ -75,6 +87,8 @@ func _ready() -> void:
 	add_child(controls)
 	controls.hide()
 	controls.back.connect(func(): open(Screen.OPTIONS))
+	set_process(false)
+	_build_preview()
 
 
 func open(which: Screen) -> void:
@@ -82,12 +96,19 @@ func open(which: Screen) -> void:
 		_options_parent = screen
 	screen = which
 	_selected = 0
+	if which == Screen.CLASS:
+		_selected = clampi(class_choice, 0, Classes.LIST.size() - 1)
+		_shown_class = _selected
 	visible = which != Screen.NONE
 	controls.visible = which == Screen.CONTROLS
 	if controls.visible:
 		controls.show_list()
 	if visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# podgląd renderuje się tylko wtedy, gdy go widać
+	_preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS if which == Screen.CLASS \
+		else SubViewport.UPDATE_DISABLED
+	set_process(which == Screen.CLASS)
 	queue_redraw()
 
 
@@ -100,7 +121,30 @@ func is_open() -> bool:
 
 
 func _items() -> Array:
+	if screen == Screen.CLASS:
+		var list := []
+		for i in Classes.LIST.size():
+			var info: Dictionary = Classes.LIST[i]
+			list.append({"id": "class", "class": i, "label": info.item, "swatch": info.umbrella})
+		list.append({"id": "class_back", "label": "Wróć"})
+		return list
 	return ITEMS.get(screen, [])
+
+
+func _process(delta: float) -> void:
+	_preview_t += delta
+	var items := _items()
+	if _selected < items.size() and items[_selected].has("class"):
+		_shown_class = items[_selected]["class"]
+	for i in _preview_figures.size():
+		var fig := _preview_figures[i]
+		fig.visible = i == _shown_class
+		# trzy czwarte przodem do kamery, z wolnym kołysaniem w obie strony
+		fig.rotation.y = PI + 0.5 + sin(_preview_t * 0.7) * 0.45
+		var umb := Figure.rig(fig).umbrella
+		umb.rotation.z = sin(_preview_t * 1.3) * 0.03
+	# opis pod podglądem idzie za zaznaczeniem, także przy najechaniu myszą
+	queue_redraw()
 
 
 func _input(event: InputEvent) -> void:
@@ -149,12 +193,19 @@ func _cancel() -> void:
 			resume_requested.emit()
 		Screen.OPTIONS:
 			open(_options_parent)
+		Screen.CLASS:
+			open(Screen.MAIN)
 
 
 func _activate(item: Dictionary) -> void:
 	match item.id:
-		"start":
-			start_requested.emit()
+		"new_game":
+			open(Screen.CLASS)
+		"class":
+			class_choice = item["class"]
+			start_requested.emit(item["class"])
+		"class_back":
+			open(Screen.MAIN)
 		"resume":
 			resume_requested.emit()
 		"to_menu":
@@ -192,8 +243,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.04, 0.98))
 		return
 	var in_game := screen == Screen.PAUSE or (screen == Screen.OPTIONS and _options_parent == Screen.PAUSE)
-	# w grze mocne przyciemnienie zatrzymanego kadru, w menu głównym tylko lekkie
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, 0.62 if in_game else 0.3))
+	# na pauzie przyciemnienie, przez które widać palącą postać; w menu głównym lżejsze
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.01, 0.03, 0.45 if in_game else 0.3))
 
 	var y := roundf(size.y * 0.3)
 	match screen:
@@ -212,6 +263,11 @@ func _draw() -> void:
 			_text(Vector2(LEFT, y), "OPCJE", HEADING, CREAM)
 			y += 6.0
 			draw_rect(Rect2(LEFT, y, 80, 1), BRASS)
+		Screen.CLASS:
+			_text(Vector2(LEFT, y), "WYBIERZ KLASĘ", HEADING, CREAM)
+			y += 6.0
+			draw_rect(Rect2(LEFT, y, 150, 1), BRASS)
+			_draw_class_panel()
 
 	y += 34.0
 	var items := _items()
@@ -226,15 +282,16 @@ func _draw() -> void:
 			draw_rect(Rect2(c.x - 3, c.y - 1, 7, 3), BRASS)
 		_text(Vector2(LEFT, y), item.label, TEXT, color)
 		var row_width := FONT.get_string_size(item.label, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
+		if item.has("swatch"):
+			# próbka koloru parasola za nazwą
+			var sx := LEFT + row_width + 8.0
+			draw_rect(Rect2(sx + 1, y - 9, 10, 10), SHADOW)
+			draw_rect(Rect2(sx, y - 10, 10, 10), item.swatch)
+			draw_rect(Rect2(sx, y - 10, 10, 10), BRASS, false, 1.0)
+			row_width += 18.0
 		if item.get("option", false):
 			var value: String = option_text.call(item.id) if option_text.is_valid() else ""
 			var vx := LEFT + VALUE_X
-			var swatch = option_swatch.call(item.id) if option_swatch.is_valid() else null
-			if swatch is Color:
-				draw_rect(Rect2(vx + 1, y - 9, 10, 10), SHADOW)
-				draw_rect(Rect2(vx, y - 10, 10, 10), swatch)
-				draw_rect(Rect2(vx, y - 10, 10, 10), BRASS, false, 1.0)
-				vx += 16.0
 			_text(Vector2(vx, y), value, TEXT, color)
 			row_width = vx - LEFT + FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
 		_rects.append(Rect2(LEFT - 18.0, y - 14.0, row_width + 26.0, ROW))
@@ -243,8 +300,99 @@ func _draw() -> void:
 	var hint := "W / S – wybór      Enter – zatwierdź"
 	if screen == Screen.OPTIONS:
 		hint = "W / S – wybór      Enter – zmień      Esc – wróć"
+	elif screen == Screen.CLASS:
+		hint = "W / S – wybór      Enter – graj      Esc – wróć"
 	elif screen == Screen.PAUSE:
 		hint = "W / S – wybór      Enter – zatwierdź"
 	# w prawym dolnym rogu, bo lewy zajmuje zegarek z paskami
 	var hint_w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
 	_text(Vector2(size.x - hint_w - 12.0, size.y - 10.0), hint, TEXT, DIM)
+
+
+## Prawa kolumna wyboru klasy: podgląd postaci, pod nim nazwa klasy i opis.
+func _draw_class_panel() -> void:
+	var info := Classes.get_class_info(_shown_class)
+	var lines: Array = info.description
+	var text_w := 0.0
+	for line: String in lines:
+		text_w = maxf(text_w, FONT.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x)
+	var x := roundf(maxf(size.x * 0.52, LEFT + 230.0))
+	var top := roundf(maxf(size.y * 0.5 - 150.0, 12.0))
+	var w := maxf(text_w, PREVIEW_SIZE.x)
+	var h := PREVIEW_SIZE.y + 30.0 + lines.size() * 16.0
+	# ciemne tło pod kolumną i mosiężne listwy u góry i u dołu
+	draw_rect(Rect2(x - 12, top - 8, w + 24, h + 16), Color(0.01, 0.012, 0.03, 0.85))
+	draw_rect(Rect2(x - 12, top - 8, w + 24, 1), BRASS)
+	draw_rect(Rect2(x - 12, top + h + 8, w + 24, 1), BRASS)
+	var px := roundf(x + (w - PREVIEW_SIZE.x) * 0.5)
+	draw_texture(_preview.get_texture(), Vector2(px, top))
+	var y := top + PREVIEW_SIZE.y + 18.0
+	_text(Vector2(x, y), info.name.to_upper(), TEXT, BRASS)
+	draw_rect(Rect2(x, y + 4, 60, 1), Color(BRASS, 0.6))
+	y += 20.0
+	for line: String in lines:
+		_text(Vector2(x, y), line, TEXT, CREAM)
+		y += 16.0
+
+
+## Mały, osobny świat 3D z sylwetką każdej klasy: nocne, chłodne światło z przodu, kontra
+## w kolorze parasola z tyłu, przezroczyste tło.
+func _build_preview() -> void:
+	_preview = SubViewport.new()
+	_preview.size = PREVIEW_SIZE
+	_preview.own_world_3d = true
+	_preview.transparent_bg = true
+	_preview.msaa_3d = Viewport.MSAA_DISABLED
+	_preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_preview)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.3, 0.36, 0.55)
+	env.ambient_light_energy = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.2
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_preview.add_child(we)
+
+	var cam := Camera3D.new()
+	cam.fov = 28.0
+	cam.position = Vector3(0, 1.75, 5.6)
+	_preview.add_child(cam)
+	cam.look_at_from_position(cam.position, Vector3(0, 1.17, 0))
+
+	var key := DirectionalLight3D.new()
+	key.light_color = Color(0.75, 0.82, 1.0)
+	key.light_energy = 1.1
+	key.rotation = Vector3(deg_to_rad(-30), deg_to_rad(-35), 0)
+	_preview.add_child(key)
+	var fill := OmniLight3D.new()
+	fill.light_color = Color(1.0, 0.7, 0.4)
+	fill.light_energy = 1.2
+	fill.omni_range = 6.0
+	fill.position = Vector3(1.8, 0.8, 2.0)
+	_preview.add_child(fill)
+
+	for i in Classes.LIST.size():
+		var info: Dictionary = Classes.LIST[i]
+		var fig := Figure.build(Color(0.1, 0.1, 0.13), info.umbrella, Figure.Look.NOIR)
+		Figure.set_weapon(fig, info.preview_weapon)
+		_preview.add_child(fig)
+		var r := Figure.rig(fig)
+		if info.preview_weapon in [Figure.Weapon.FIREBALL, Figure.Weapon.STORM_ORB]:
+			# mag trzyma kulę przed sobą, na zgiętej ręce
+			r.arm_l.rotation = Vector3(0.35, 0.0, -0.1)
+			r.elbow_l.rotation.x = 1.35
+		else:
+			r.arm_l.rotation.z = -0.12
+		# kontra z tyłu w kolorze parasola odcina sylwetkę od tła
+		var rim := OmniLight3D.new()
+		rim.light_color = info.umbrella.lightened(0.45)
+		rim.light_energy = 2.5
+		rim.omni_range = 4.0
+		rim.position = Vector3(-1.2, 2.0, 1.4)  # za plecami (postać patrzy w -Z)
+		fig.add_child(rim)
+		fig.visible = i == 0
+		_preview_figures.append(fig)

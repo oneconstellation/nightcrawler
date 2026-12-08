@@ -15,6 +15,8 @@ var figure: Node3D:
 		figure = v
 		rig = Figure.rig(v)
 var rig: Figure.Rig
+## true na pauzie: odnowienia stoją (gracz nie skraca ich, wciskając Esc)
+var paused := false
 
 
 ## Podstawowy atak w poziomym kierunku `dir`.
@@ -66,6 +68,21 @@ func lunge_velocity() -> Vector3:
 	return Vector3.ZERO
 
 
+## Czas dla efektów w locie (smugi, łuski, iskry, ślad ostrza): na pauzie stoi w miejscu.
+func fx_delta(delta: float) -> float:
+	return 0.0 if paused else delta
+
+
+## Przerywa trwający atak (pauza): broń opada i nic więcej nie trafia.
+func cancel_attack() -> void:
+	pass
+
+
 ## Gracz ruszył z miejsca (np. broń palna przestaje celować).
 func on_owner_moved() -> void:
+	pass
+
+
+## Sprząta trwające efekty i odnowienie (nowa rozgrywka, powrót do menu, zmiana klasy).
+func reset() -> void:
 	pass

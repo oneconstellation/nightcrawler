@@ -157,6 +157,17 @@ func holds_facing() -> bool:
 	return active
 
 
+## Pauza w trakcie cięcia albo Wiru: ruch się kończy, ostrze opada z bieżącej pozy.
+## Wydane odnowienie Wiru przepada, tak jak po normalnym obrocie.
+func cancel_attack() -> void:
+	if _move == "":
+		return
+	_last_combo = _move
+	_since_end = 0.0
+	_move = ""
+	_queued = false
+
+
 ## Umiejętność „Wir”; zwraca false, jeśli trwa odnowienie.
 func skill(dir: Vector3) -> bool:
 	if spin_cooldown > 0.0 or _move == "spin":
@@ -202,8 +213,10 @@ func _start(move: String, dir: Vector3) -> void:
 
 ## Wywoływane przez gracza po Figure.animate: nakłada pozę ataku na pozę chodu.
 func update(delta: float) -> void:
-	_clock += delta
-	spin_cooldown = maxf(spin_cooldown - delta, 0.0)
+	# ślad ostrza liczy wiek tym zegarem, więc na pauzie wisi w powietrzu
+	_clock += fx_delta(delta)
+	if not paused:
+		spin_cooldown = maxf(spin_cooldown - delta, 0.0)
 	_since_end += delta
 
 	# poza chodu z tej klatki — od niej mieszamy

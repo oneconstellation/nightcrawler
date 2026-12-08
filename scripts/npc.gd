@@ -26,6 +26,8 @@ func setup(rng: RandomNumberGenerator) -> void:
 
 
 func _ready() -> void:
+	# pauza zatrzymuje przechodniów (main.gd)
+	add_to_group("traffic")
 	collision_layer = Layers.NPC
 	collision_mask = Layers.WORLD
 	var shape := CollisionShape3D.new()

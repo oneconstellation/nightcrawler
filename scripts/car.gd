@@ -8,6 +8,11 @@ var wrap_limit := 150.0
 var _speed := 0.0
 
 
+func _ready() -> void:
+	# pauza zatrzymuje ruch uliczny (main.gd)
+	add_to_group("traffic")
+
+
 func _process(delta: float) -> void:
 	var target := cruise_speed
 	for w in get_tree().get_nodes_in_group("walkers"):

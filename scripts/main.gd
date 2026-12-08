@@ -23,6 +23,7 @@ const Bindings = preload("res://scripts/control_bindings.gd")
 var bindings: Bindings
 
 const Menu = preload("res://scripts/menu.gd")
+const Classes = preload("res://scripts/classes.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
 enum State { MENU, PLAYING, PAUSED }
@@ -85,8 +86,9 @@ func _ready() -> void:
 	player.connect("avatar_changed", _show_toast)
 	player.save_enabled = not debug.active
 	if debug.weapon >= 0:
-		player.weapon = debug.weapon
-		Figure.set_weapon(player.visual, player.weapon)
+		# flaga testowa wybiera też klasę, która ma tę broń
+		player.set_class(maxi(Classes.class_with_weapon(debug.weapon), 0))
+		player.select_weapon(debug.weapon)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = CITY_SEED + 1
@@ -121,8 +123,8 @@ func _ready() -> void:
 		if state != State.PLAYING:
 			return
 		if not player.attack_at(point):
-			_show_toast("atak: wybierz miecz, pistolet albo strzelbę"))
-	for w: WeaponCombat in player.weapons.values():
+			_show_toast("atak: wybierz broń (1 / 2 / 3)"))
+	for w: WeaponCombat in player.all_weapons.values():
 		w.impact.connect(rig.shake)
 		w.hit_landed.connect(_on_hit_landed)
 
@@ -167,7 +169,6 @@ func _setup_menu() -> void:
 	menu = Menu.new()
 	menu.controls.bindings = bindings
 	menu.option_text = _option_text
-	menu.option_swatch = _option_swatch
 	layer.add_child(menu)
 	menu.start_requested.connect(_start_game)
 	menu.resume_requested.connect(_resume)
@@ -193,11 +194,15 @@ func _enter_menu(score := -1) -> void:
 	_set_hud_visible(false)
 	vignette.color.a = 0.0
 	menu.last_score = score
+	menu.class_choice = player.class_id
 	menu.open(Menu.Screen.MAIN)
 
 
-## Nowa rozgrywka: jedno życie, licznik pokonanych Cieni od zera.
-func _start_game() -> void:
+## Nowa rozgrywka wybraną klasą (-1 = ta, którą gracz już ma): jedno życie,
+## licznik pokonanych Cieni od zera.
+func _start_game(class_id := -1) -> void:
+	if class_id >= 0 and class_id != player.class_id:
+		player.set_class(class_id)
 	_unfreeze()
 	state = State.PLAYING
 	menu.close()
@@ -219,23 +224,25 @@ func _start_game() -> void:
 	_toast_time = 0.0
 
 
+## Pauza nie zatrzymuje całej gry: stają Cienie, przechodnie i samochody, a deszcz pada dalej.
+## Postać przestaje słuchać sterowania, chowa broń i zapala papierosa (pali do wznowienia).
 func _pause() -> void:
 	state = State.PAUSED
-	get_tree().paused = true
-	# zerowa skala czasu zatrzymuje też deszcz, dym i animacje w shaderach;
-	# _resume przywraca ją do 1, więc przerwany hitstop nie zostaje zamrożony
+	# przerwany hitstop nie może zostać na czas pauzy
 	_hitstop_until = 0
-	Engine.time_scale = 0.0
-	_set_particles_frozen(true)
+	Engine.time_scale = 1.0
+	_set_world_frozen(true)
+	player.set_paused(true)
 	menu.open(Menu.Screen.PAUSE)
 
 
 ## Cofa wszystko, co zatrzymała pauza. Każde wyjście z pauzy (wznowienie, powrót do menu,
-## nowa gra) musi przez to przejść, inaczej deszcz zostaje zamrożony.
+## nowa gra) musi przez to przejść, inaczej Cienie i ruch uliczny zostają zamrożone.
 func _unfreeze() -> void:
-	get_tree().paused = false
 	Engine.time_scale = 1.0
-	_set_particles_frozen(false)
+	_set_world_frozen(false)
+	# wznowienie: postać pstryka niedopałek i wyjmuje broń (atak wyciąga ją od razu)
+	player.set_paused(false)
 
 
 func _resume() -> void:
@@ -244,10 +251,21 @@ func _resume() -> void:
 	menu.close()
 
 
-## Cząsteczki (deszcz, rozbryzgi, para, dym Cieni) symuluje serwer renderowania, więc
-## wstrzymanie drzewa ich nie zatrzymuje; na czas pauzy dostają zerową prędkość.
-func _set_particles_frozen(frozen: bool) -> void:
-	for p: GPUParticles3D in find_children("*", "GPUParticles3D", true, false):
+## Zatrzymuje (albo puszcza) Cienie, przechodniów i samochody. Deszcz, para i błyskawice
+## działają dalej, postać też (pali papierosa).
+func _set_world_frozen(frozen: bool) -> void:
+	var mode := Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
+	# Cienie są dziećmi dyrektora, więc stają razem z nim (i nie pojawiają się nowe)
+	director.process_mode = mode
+	for n: Node in get_tree().get_nodes_in_group("traffic"):
+		n.process_mode = mode
+	_set_particles_frozen(director, frozen)
+
+
+## Cząsteczki symuluje serwer renderowania, więc wyłączenie węzła ich nie zatrzymuje;
+## dym Cieni dostaje na czas pauzy zerową prędkość.
+func _set_particles_frozen(root: Node, frozen: bool) -> void:
+	for p: GPUParticles3D in root.find_children("*", "GPUParticles3D", true, false):
 		if frozen:
 			p.set_meta("speed_before_pause", p.speed_scale)
 			p.speed_scale = 0.0
@@ -278,15 +296,7 @@ func _option_text(id: String) -> String:
 			return "wł." if env.volumetric_fog_enabled else "wył."
 		"palette":
 			return "wł." if view.palette_enabled else "wył."
-		"umbrella":
-			return Player.UMBRELLA_COLORS[player.umbrella_index].name
 	return ""
-
-
-func _option_swatch(id: String):
-	if id == "umbrella":
-		return Player.UMBRELLA_COLORS[player.umbrella_index].color
-	return null
 
 
 func _on_option_changed(id: String) -> void:
@@ -295,8 +305,6 @@ func _on_option_changed(id: String) -> void:
 			env.volumetric_fog_enabled = not env.volumetric_fog_enabled
 		"palette":
 			view.palette_enabled = not view.palette_enabled
-		"umbrella":
-			player.cycle_umbrella_color()
 	_save_video_settings()
 	menu.queue_redraw()
 
@@ -317,6 +325,32 @@ func _save_video_settings() -> void:
 	cfg.set_value("video", "fog", env.volumetric_fog_enabled)
 	cfg.set_value("video", "palette", view.palette_enabled)
 	cfg.save(SETTINGS_PATH)
+
+
+func _add_key(action: String, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+
+func _setup_input() -> void:
+	_add_key("move_up", [KEY_W, KEY_UP])
+	_add_key("move_down", [KEY_S, KEY_DOWN])
+	_add_key("move_left", [KEY_A, KEY_LEFT])
+	_add_key("move_right", [KEY_D, KEY_RIGHT])
+	_add_key("run", [KEY_SHIFT])
+	_add_key("flashlight", [KEY_F])
+	_add_key("toggle_help", [KEY_H, KEY_F1])
+	_add_key("toggle_fog", [KEY_V])
+	_add_key("toggle_palette", [KEY_P])
+	_add_key("skill", [KEY_SPACE])
+	_add_key("weapon_1", [KEY_1])
+	_add_key("weapon_2", [KEY_2])
+	_add_key("weapon_3", [KEY_3])
+	_add_key("fullscreen", [KEY_F11])
 
 
 func _setup_environment() -> void:
@@ -420,6 +454,7 @@ func _setup_hud() -> void:
 	help.add_theme_constant_override("line_spacing", -3)
 	bindings.changed.connect(_refresh_help)
 	_refresh_help()
+	help.text = "WASD / strzałki – ruch\nShift – bieg (zużywa staminę)\n\nLPM – miecz: cięcie (combo 3 cięć)\n         pistolet: strzał\n         strzelba: 7 śrucin (0,4 s)\n         kula ognia: wybuch\n         kula burzy: przenika, razi piorunami\nSpacja – Wir (miecz, odnowienie 2,5 s)\nKółko / 1 / 2 / 3 – zmiana broni\n\nF – latarka\nV – mgła wolumetryczna\nP – paleta kolorów\nF11 – pełny ekran\nH / F1 – ukryj pomoc\nEsc – pauza"
 	help.visible = false
 	layer.add_child(help)
 
@@ -452,6 +487,9 @@ func _on_health_changed(_hp: float, _max_hp: float, damaged: bool) -> void:
 
 ## Trafienie przeciwnika: na ułamek sekundy zatrzymuje grę (hitstop), żeby cios „siadł”.
 func _on_hit_landed(strength: float) -> void:
+	# na pauzie nic nie spowalnia deszczu ani palenia
+	if state != State.PLAYING:
+		return
 	rig.shake(0.25 + strength * 0.4)
 	# zegar systemowy, bo czas gry jest właśnie prawie zatrzymany
 	_hitstop_until = maxi(_hitstop_until, Time.get_ticks_msec() + int(30.0 + 40.0 * strength))
@@ -495,17 +533,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		var point = rig.mouse_to_ground(get_viewport().get_mouse_position())
 		var w := player.current_weapon()
 		if w == null or not w.has_skill():
-			_show_toast("Wir: wybierz miecz")
+			_show_toast("Wir: wybierz miecz (1)" if player.weapons.has(Figure.Weapon.SWORD) \
+				else "ta klasa nie ma umiejętności pod spacją")
 		elif not player.skill_at(point):
 			_show_toast("Wir: odnowienie")
-	elif event.is_action_pressed("umbrella_color"):
-		player.cycle_umbrella_color()
 	elif event.is_action_pressed("weapon_1"):
-		player.select_weapon(Figure.Weapon.SWORD)
+		player.select_slot(0)
 	elif event.is_action_pressed("weapon_2"):
-		player.select_weapon(Figure.Weapon.PISTOL)
+		player.select_slot(1)
 	elif event.is_action_pressed("weapon_3"):
-		player.select_weapon(Figure.Weapon.SHOTGUN)
+		player.select_slot(2)
 	elif event.is_action_pressed("toggle_palette"):
 		_on_option_changed("palette")
 
@@ -524,6 +561,8 @@ func _process(delta: float) -> void:
 		RenderingServer.global_shader_parameter_set("player_position", rig.camera.global_position + Vector3(0, 50.0, 0))
 		return
 	RenderingServer.global_shader_parameter_set("player_position", player.global_position + Vector3(0, 1.0, 0))
+	# na pauzie zbliżenie na postać z papierosem
+	rig.close_up = state == State.PAUSED
 	_toast_time -= delta
 	hud.text = "Pokonane Cienie: %d" % director.killed
 	# licznik klatek tylko razem z pomocą
