@@ -553,6 +553,9 @@ static func set_weapon(figure: Node3D, kind: int) -> void:
 	var holder := rig(figure).weapon_holder
 	for c in holder.get_children():
 		c.queue_free()
+	# obrót uchwytu to poza poprzedniej broni (np. miecz niesiony za plecami): nowa zaczyna od zera
+	holder.rotation = Vector3.ZERO
+	figure.set_meta("weapon", kind)
 	# model zaciska dłoń tylko na broni z rękojeścią; kula czaru unosi się pod otwartą dłonią
 	figure.set_meta("grip", kind in [Weapon.SWORD, Weapon.PISTOL, Weapon.SHOTGUN])
 	var w := Node3D.new()

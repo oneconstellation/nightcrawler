@@ -98,6 +98,8 @@ Pad wibruje przy trafieniu przeciwnika (słabiej) i przy otrzymaniu obrażeń (m
   Klasa i broń zapisują się w `user://settings.cfg`.
 - **Walka mieczem** (`scripts/sword_combat.gd`): ręcznie kluczowane pozy z rwanymi przejściami,
   biały ślad ostrza (wstęga z ostatnich 0,15 s), proceduralny świst, wstrząs kamery przy ciosie kończącym.
+  Poza atakiem miecz ma własną pozę zamiast wymachu ręki: w chodzie garda z ostrzem uniesionym
+  przed sobą, w sprincie ręka z tyłu i ostrze poziomo za plecami; na postoju zwisa przy nodze.
 - **Pistolet** (`scripts/pistol_combat.gd`): błyskawiczne uniesienie broni, odrzut, błysk z lufy
   ze światłem oświetlającym ulicę, smuga pocisku do miejsca trafienia (raycast), iskry, łuska i huk z echem.
   Strzał zadaje 30–40 obrażeń, więc Cień pada po 2–3 trafieniach.
