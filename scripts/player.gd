@@ -154,14 +154,16 @@ func set_destination(p: Vector3) -> void:
 
 ## Pauza: postać staje i zapala, trwający atak się kończy, a stamina, odnowienia broni
 ## i nietykalność stoją. Wznowienie: niedopałek na ziemię, broń do ręki i chwila ochrony.
-func set_paused(on: bool) -> void:
+## `smoke` = false przy rozmowie: postać tylko stoi, bez papierosa.
+func set_paused(on: bool, smoke := true) -> void:
 	controls_enabled = not on
 	for w: WeaponCombat in weapons.values():
 		w.paused = on
 		if on:
 			w.cancel_attack()
 	if on:
-		smoking.light_up()
+		if smoke:
+			smoking.light_up()
 	else:
 		smoking.put_out()
 		_invuln = maxf(_invuln, RESUME_INVULN)

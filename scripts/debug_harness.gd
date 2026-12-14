@@ -11,19 +11,21 @@
 ##   --clean --no-enemies --stats    bez HUD-u, bez Cieni, statystyki co 5 s
 ##   --menu                          zostaje w menu głównym (inne flagi od razu startują grę)
 ##   --press=40:esc,60:down,70:enter sztuczne naciśnięcia klawiszy w podanych klatkach
-##                                   (esc, enter, up, down, left, right, w, s, h)
-##                                   oraz pada: pad_a, pad_b, pad_square, pad_r1, pad_start,
+##                                   (esc, enter, up, down, left, right, w, s, h, e, 1, 2, 3)
+##                                   oraz pada: pad_a, pad_b, pad_square, pad_y, pad_r1, pad_start,
 ##                                   pad_up, pad_down, pad_share, pad_r2 (spust), pad_aim (prawa gałka chwilę w prawo)
 ##   --click=50:120,290              sztuczne kliknięcie lewym przyciskiem (piksele okna)
+##   --at-stranger                   gracz staje obok zamaskowanego typka (test dialogu: --press=60:e)
 extends Node
 
 const Player = preload("res://scripts/player.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 
 const KEYS := {"esc": KEY_ESCAPE, "enter": KEY_ENTER, "up": KEY_UP, "down": KEY_DOWN,
-	"left": KEY_LEFT, "right": KEY_RIGHT, "w": KEY_W, "s": KEY_S, "h": KEY_H, "v": KEY_V, "p": KEY_P}
+	"left": KEY_LEFT, "right": KEY_RIGHT, "w": KEY_W, "s": KEY_S, "h": KEY_H, "v": KEY_V, "p": KEY_P,
+	"e": KEY_E, "1": KEY_1, "2": KEY_2, "3": KEY_3}
 const PAD_BUTTONS := {"pad_a": JOY_BUTTON_A, "pad_b": JOY_BUTTON_B, "pad_square": JOY_BUTTON_X,
-	"pad_r1": JOY_BUTTON_RIGHT_SHOULDER, "pad_start": JOY_BUTTON_START,
+	"pad_r1": JOY_BUTTON_RIGHT_SHOULDER, "pad_start": JOY_BUTTON_START, "pad_y": JOY_BUTTON_Y,
 	"pad_up": JOY_BUTTON_DPAD_UP, "pad_down": JOY_BUTTON_DPAD_DOWN, "pad_share": JOY_BUTTON_BACK}
 
 var shot_path := ""
@@ -56,6 +58,8 @@ var skip_menu := false
 
 var player: Player
 var director: Node3D  # enemy_director.gd
+var stranger: Node3D  # stranger.gd
+var at_stranger := false
 
 var _frame := 0
 
@@ -109,6 +113,8 @@ func _init() -> void:
 			clean = true
 		elif a == "--no-enemies":
 			no_enemies = true
+		elif a == "--at-stranger":
+			at_stranger = true
 		elif a == "--run":
 			run = true
 		elif a.begins_with("--weapon="):
@@ -147,6 +153,10 @@ func _queue_pad(frame: int, name: String) -> void:
 
 func _process(_delta: float) -> void:
 	_frame += 1
+	if at_stranger and _frame == 30 and stranger.placed:
+		var to_start: Vector3 = (stranger.anchor - stranger.global_position)
+		to_start.y = 0.0
+		player.global_position = stranger.global_position + to_start.normalized() * 1.6
 	if _frame == 30 and has_walk:
 		player.set_destination(walk_to)
 		if run:

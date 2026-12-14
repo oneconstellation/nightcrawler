@@ -183,6 +183,11 @@ func _fade(light: Light3D, begin := 105.0) -> void:
 	light.distance_fade_length = 20.0
 
 
+## Punkt leży na jezdni (którejkolwiek ulicy), z zapasem `margin` w stronę chodnika.
+func on_road(p: Vector3, margin := 0.5) -> bool:
+	return _near_intersection(p.x, margin) or _near_intersection(p.z, margin)
+
+
 func _near_intersection(s: float, margin: float) -> bool:
 	for k in range(0, N + 1):
 		if absf(s - street_center(k)) < STREET * 0.5 + margin:

@@ -18,6 +18,7 @@ const ACTIONS := {
 	"weapon_2": ["Pistolet", KEY_2, 0],
 	"weapon_3": ["Strzelba", KEY_3, 0],
 	"flashlight": ["Latarka", KEY_F, 0],
+	"interact": ["Rozmowa", KEY_E, 0],
 	"umbrella_color": ["Kolor parasola", KEY_U, 0],
 	"toggle_fog": ["Mgła", KEY_V, 0],
 	"toggle_palette": ["Paleta kolorów", KEY_P, 0],
@@ -36,6 +37,7 @@ const PAD := {
 	"weapon_prev": [JOY_BUTTON_DPAD_LEFT],
 	"weapon_next": [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_LEFT_SHOULDER],
 	"flashlight": [JOY_BUTTON_DPAD_UP],
+	"interact": [JOY_BUTTON_Y],
 	"toggle_help": [JOY_BUTTON_BACK],
 }
 ## martwa strefa gałki dla ruchu (domyślne 0,5 ucinałoby powolny marsz)
