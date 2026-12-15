@@ -35,6 +35,7 @@ W **Opcje → Sterowanie** możesz zmienić przypisania klawiatury i myszy z men
 | Shift | bieg (zużywa staminę; listwa pod życiem) |
 | Kółko myszy | zmiana broni (Łowca: miecz → pistolet → strzelba; Zaklinacz: kula ognia ↔ kula burzy) |
 | F | latarka |
+| E | rozmowa (przy postaci z czerwonym wykrzyknikiem; klawisz zmienisz w opcjach); w oknie rozmowy: 1 / 2 albo W / S i Enter, Esc kończy |
 | 1 / 2 / 3 | Łowca: miecz / pistolet / strzelba; Zaklinacz: kula ognia / kula burzy |
 | LPM | miecz: cięcie w stronę kursora, kolejne kliknięcia to combo 3 cięć; pistolet: strzał; strzelba: 7 śrucin w wachlarzu; kula ognia / kula burzy: rzut w stronę kursora |
 | Spacja | Wir: szybki obrót z mieczem, także w biegu (odnowienie 2,5 s) |
@@ -58,6 +59,7 @@ DualShock 4 (i każdy pad rozpoznawany przez Godota, np. DualSense czy Xbox) dzi
 | R1 / RB | Wir |
 | Krzyżak ← / →, L1 / LB | poprzednia / następna broń |
 | Krzyżak ↑ | latarka |
+| Trójkąt / Y | rozmowa (przy postaci z czerwonym wykrzyknikiem); w oknie rozmowy gałka lub krzyżak, Krzyżyk / A odpowiada, Kółko / B kończy |
 | Share / View | pomoc |
 | Options / Menu | pauza (na pauzie: wznów) |
 | Krzyżak lub lewa gałka, Krzyżyk / A, Kółko / B | poruszanie się po menu, zatwierdzanie, powrót |
@@ -75,6 +77,16 @@ Pad wibruje przy trafieniu przeciwnika (słabiej) i przy otrzymaniu obrażeń (m
   wiszą w powietrzu, a stamina, odnowienia broni i nietykalność stoją; po wznowieniu postać ma 0,8 s ochrony,
   bo Cień zatrzymany w pół ciosu kończy go od razu. Opcje: mgła wolumetryczna i paleta kolorów,
   zapisywane w `user://settings.cfg`.
+- **Dialogi** (`scripts/stranger.gd`, `scripts/dialogue.gd`): po drugiej stronie ulicy od startu,
+  w najciemniejszym miejscu chodnika naprzeciwko (ocena światła latarni i neonów), stoi zamaskowany typek
+  w kominiarce z bujającym się czerwonym wykrzyknikiem nad głową. Gdy gracz podejdzie, typek się odwraca, a obok
+  postaci pojawia się podpowiedź „E – rozmawiaj”. Okno rozmowy w klimacie kryminału noir: kinowe pasy, przyciemniony świat pod spodem,
+  po lewej portret w mosiężnej ramce (osobny mały świat 3D: typek pod latarnią na tle miasta w deszczu,
+  shader `shaders/noir_portrait.gdshader` robi z niego czarno-biały kadr z ziarnem i winietą, kolor zostaje
+  tylko czerwieni), po prawej imię, kwestia wypisywana znak po znaku i odpowiedzi jak pozycje menu. Rozmowa to drzewo kwestii i odpowiedzi (`TALK` w `scripts/stranger.gd`): typek nie wie,
+  kim jest, a protagonista też nie pamięta, kim jest i co robi w mieście; przy kolejnym podejściu typek wita go
+  inaczej. Na czas rozmowy świat stoi jak
+  na pauzie. Test: `-- --at-stranger --press=60:e`.
 - **Klasy** (`scripts/classes.gd`): kolor parasola, zestaw broni i opis do menu. Klasa zapisuje się
   w `user://settings.cfg` i jest zaznaczona przy następnej grze.
   - **Łowca** (czerwony parasol): miecz, pistolet i strzelba.

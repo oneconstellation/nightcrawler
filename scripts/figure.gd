@@ -32,8 +32,9 @@ const Rig = preload("res://scripts/figure_rig.gd")
 const Model = preload("res://scripts/figure_model.gd")
 
 enum Weapon { NONE, SWORD, PISTOL, SHOTGUN, FIREBALL, STORM_ORB }
-## wygląd głowy i stroju: zwykła twarz, kapelusz, kaptur (Cień) albo protagonista z plakatu
-enum Look { PLAIN, HAT, HOODED, NOIR }
+## wygląd głowy i stroju: zwykła twarz, kapelusz, kaptur (Cień), protagonista z plakatu
+## albo kominiarka z wycięciem na oczy (zamaskowany typek z dialogiem)
+enum Look { PLAIN, HAT, HOODED, NOIR, MASKED }
 const WEAPON_NAMES := ["brak", "miecz", "pistolet", "strzelba", "kula ognia", "kula burzy"]
 ## kolory kul czarów: rdzeń i poświata
 const FIRE_CORE := Color(1.0, 0.85, 0.45)
@@ -295,6 +296,8 @@ static func build(coat: Color, umbrella_color = null, look: Look = Look.PLAIN, u
 	# głowa: kaptur, zwykła twarz albo protagonista w fedorze
 	if noir:
 		_build_noir_details(chest, coat_mat)
+	elif look == Look.MASKED:
+		_build_masked_head(chest)
 	elif hooded:
 		_mesh(chest, _loft("hood", [[1.5, 0.1, 0.1, 0.02], [1.6, 0.15, 0.16, 0.02], [1.73, 0.168, 0.178, 0.02],
 			[1.84, 0.13, 0.15, 0.03], [1.9, 0.05, 0.07, 0.04]], 10), coat_mat)
@@ -361,6 +364,20 @@ static func _build_head(chest: Node3D, skin: Material) -> void:
 	_mesh(chest, _loft("head", [[1.578, 0.03, 0.036, -0.036], [1.61, 0.062, 0.074, -0.016], [1.67, 0.081, 0.094, -0.005],
 		[1.74, 0.089, 0.1], [1.8, 0.087, 0.098, 0.005], [1.85, 0.066, 0.076, 0.006], [1.877, 0.03, 0.034, 0.006]], 10, 2.2), skin)
 	_mesh(chest, _box(Vector3(0.024, 0.045, 0.03)), skin, Vector3(0, 1.695, -0.1), Vector3(-0.3, 0, 0))
+
+
+## Kominiarka: głowa w czarnej dzianinie, przez wycięcie widać pasek skóry i blade oczy.
+static func _build_masked_head(chest: Node3D) -> void:
+	_build_head(chest, mat(Color(0.025, 0.025, 0.03), 0.95))
+	_mesh(chest, _box(Vector3(0.11, 0.03, 0.03)), mat(Color(0.46, 0.34, 0.27), 0.7), Vector3(0, 1.745, -0.088))
+	var eye_mat := mat(Color(0.85, 0.85, 0.8))
+	eye_mat.emission_enabled = true
+	eye_mat.emission = Color(0.9, 0.88, 0.8)
+	eye_mat.emission_energy_multiplier = 0.8
+	for side in [-1.0, 1.0]:
+		_mesh(chest, _box(Vector3(0.018, 0.012, 0.01)), eye_mat, Vector3(0.03 * side, 1.745, -0.104))
+	# zrolowany brzeg czapki nad czołem
+	_mesh(chest, _loft("beanie_rim", [[1.81, 0.09, 0.1], [1.84, 0.088, 0.098]], 10, 2.2), mat(Color(0.04, 0.04, 0.045), 0.95))
 
 
 ## Protagonista: twarz w cieniu, świecące oczy, kołnierz pod nos, fedora, klapy, guziki i klamra.

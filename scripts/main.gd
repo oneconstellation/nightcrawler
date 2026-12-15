@@ -26,9 +26,12 @@ var gamepad: Gamepad
 
 const Menu = preload("res://scripts/menu.gd")
 const Classes = preload("res://scripts/classes.gd")
+const Stranger = preload("res://scripts/stranger.gd")
+const Dialogue = preload("res://scripts/dialogue.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
-enum State { MENU, PLAYING, PAUSED }
+## DIALOG: otwarte okno rozmowy, świat stoi jak na pauzie
+enum State { MENU, PLAYING, PAUSED, DIALOG }
 
 ## przelot kamery w menu: odległość kamery, prędkość lotu (m/s) i czas pełnego okrążenia (s)
 const MENU_CAMERA_DIST := 56.0
@@ -58,6 +61,8 @@ var debug: DebugHarness
 var state := State.MENU
 var menu: Menu
 var weather: Weather
+var stranger: Stranger
+var dialogue: Dialogue
 ## punkt, za którym kamera leci nad miastem w menu głównym
 var _drone: Node3D
 var _orbit_t := 0.0
@@ -101,6 +106,8 @@ func _ready() -> void:
 		npc.position = city.spawn_points[rng.randi() % city.spawn_points.size()] + Vector3(0, 0.1, 0)
 		npc.add_to_group("walkers")
 		add_child(npc)
+
+	_spawn_stranger(nav, deco)
 
 	view = PixelView.new()
 	add_child(view)
@@ -151,15 +158,18 @@ func _ready() -> void:
 	player.connect("died", func() -> void: _show_toast("Cienie cię dopadły…"))
 	player.connect("death_finished", func() -> void: _enter_menu(director.killed))
 
+	_setup_dialogue()
 	_setup_menu()
 	_load_video_settings()
 
 	debug.player = player
 	debug.director = director
+	debug.stranger = stranger
 	add_child(debug)
 	# ostatni węzeł dostaje zdarzenia jako pierwszy, więc pad widzi każde wejście,
 	# zanim menu albo gra je przechwycą
-	gamepad.menu_open = menu.is_open
+	# lewa gałka chodzi po pozycjach menu i po odpowiedziach w rozmowie
+	gamepad.menu_open = func() -> bool: return menu.is_open() or dialogue.is_open()
 	gamepad.device_changed.connect(func(_pad: bool) -> void:
 		_refresh_help()
 		menu.queue_redraw())
@@ -194,9 +204,79 @@ func _setup_menu() -> void:
 	menu.option_changed.connect(_on_option_changed)
 
 
+## Zamaskowany typek z dialogiem: stoi w ciemnym miejscu po drugiej stronie ulicy od startu gracza
+## (ulicy biegnącej wzdłuż Z, przy której gracz zaczyna).
+func _spawn_stranger(nav: Node, deco: Node) -> void:
+	stranger = Stranger.new()
+	stranger.anchor = city.player_spawn
+	stranger.player = player
+	var street_x := city.street_center(2)
+	var spawn := city.player_spawn
+	stranger.search_center = Vector3(street_x - (spawn.x - street_x), spawn.y, spawn.z)
+	var far_side := signf(street_x - spawn.x)
+	# pas chodnika dokładnie naprzeciwko: do 5 m od krawężnika (żeby budynki go nie zasłaniały),
+	# bez przecznicy między nim a startem i tylko na poziomie ulicy (siatka leży ok. 0,5 m
+	# nad ziemią, a na ławkach wyżej)
+	stranger.allowed = func(p: Vector3) -> bool:
+		var from_center := (p.x - street_x) * far_side
+		if city.on_road(p) or p.y > 0.7:
+			return false
+		if from_center < CityGenerator.STREET * 0.5 or from_center > CityGenerator.STREET * 0.5 + 5.0:
+			return false
+		for k in CityGenerator.N + 1:
+			var cz := city.street_center(k)
+			if (cz - p.z) * (cz - spawn.z) < 0.0:
+				return false
+		return true
+	# światła ruchu ulicznego jeżdżą, więc do oceny ciemności liczą się tylko stałe
+	for root: Node in [nav, deco]:
+		for l: Light3D in root.find_children("*", "Light3D", true, false):
+			if not _in_traffic(l):
+				stranger.lights.append(l)
+	add_child(stranger)
+
+
+func _in_traffic(n: Node) -> bool:
+	while n:
+		if n.is_in_group("traffic"):
+			return true
+		n = n.get_parent()
+	return false
+
+
+func _setup_dialogue() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	dialogue = Dialogue.new()
+	layer.add_child(dialogue)
+	dialogue.closed.connect(_close_dialogue)
+
+
+## Rozmowa: świat staje jak na pauzie, postać opuszcza broń (bez papierosa), HUD znika.
+func _open_dialogue() -> void:
+	state = State.DIALOG
+	_hitstop_until = 0
+	Engine.time_scale = 1.0
+	_set_world_frozen(true)
+	player.set_paused(true, false)
+	_set_hud_visible(false)
+	var pad := gamepad.pad
+	dialogue.hint = ("Gałka – wybór      %s – odpowiedz      %s – odejdź" % [gamepad.button_name(JOY_BUTTON_A), gamepad.button_name(JOY_BUTTON_B)]) if pad \
+		else "Cyfry, W / S – wybór      Enter – odpowiedz      Esc – odejdź"
+	dialogue.open(Stranger.NAME, Stranger.TALK, stranger.talk_start())
+
+
+func _close_dialogue() -> void:
+	_unfreeze()
+	state = State.PLAYING
+	_set_hud_visible(not debug.clean)
+
+
 ## Menu główne: gracza i Cieni nie ma, kamera leci powoli nad miastem.
 ## `score` to wynik zakończonej rozgrywki (-1 = nie pokazuj).
 func _enter_menu(score := -1) -> void:
+	dialogue.close()
 	_unfreeze()
 	state = State.MENU
 	director.active = false
@@ -227,6 +307,8 @@ func _start_game(class_id := -1) -> void:
 	director.active = true
 	player.set_active(true)
 	player.respawn()
+	# nowa gra: typek znów widzi gracza pierwszy raz
+	stranger.talked = false
 	rig.target = player
 	rig.snap()
 	gamepad.reset_aim()
@@ -534,6 +616,20 @@ func _on_pad_connection_changed(connected: bool) -> void:
 		_pause()
 
 
+## Podpowiedź „E – rozmawiaj” na wysokości głowy, tuż obok postaci, gdy typek jest blisko.
+func _update_talk_prompt() -> void:
+	dialogue.prompt_at = null
+	if state != State.PLAYING or not player.alive or not stranger.in_range():
+		return
+	var world := player.global_position + Vector3(0, 1.6, 0)
+	var cam: Camera3D = view.camera
+	if cam.is_position_behind(world):
+		return
+	# klawisz z przypisań w opcjach albo przycisk pada, zależnie od tego, czym gracz gra
+	dialogue.prompt_key = gamepad.hint("interact", Bindings.PAD) if gamepad.pad else bindings.hint("interact")
+	dialogue.prompt_at = cam.unproject_position(world) + view.rect.position + Vector2(16, 0)
+
+
 func _show_toast(msg: String) -> void:
 	_toast = msg
 	_toast_time = 2.0
@@ -562,7 +658,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_last_wheel = now
 		player.cycle_weapon(-1 if event.is_action_pressed("weapon_prev") else 1)
 		return
-	if event.is_action_pressed("flashlight"):
+	if event.is_action_pressed("interact"):
+		if player.alive and stranger.in_range():
+			_open_dialogue()
+	elif event.is_action_pressed("flashlight"):
 		player.toggle_flashlight()
 	elif event.is_action_pressed("toggle_help"):
 		help.visible = not help.visible
@@ -598,7 +697,9 @@ func _process(delta: float) -> void:
 		_drone.global_position = _drone.global_position.move_toward(_orbit_point(), MENU_FLY_SPEED * delta)
 		# bez gracza budynki nie mają czego odsłaniać: punkt wycięcia ląduje nad kamerą
 		RenderingServer.global_shader_parameter_set("player_position", rig.camera.global_position + Vector3(0, 50.0, 0))
+		dialogue.prompt_at = null
 		return
+	_update_talk_prompt()
 	RenderingServer.global_shader_parameter_set("player_position", player.global_position + Vector3(0, 1.0, 0))
 	# na pauzie zbliżenie na postać z papierosem
 	rig.close_up = state == State.PAUSED
