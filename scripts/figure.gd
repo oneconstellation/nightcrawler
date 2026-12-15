@@ -28,6 +28,8 @@ const CANOPY_POS := Vector3(0.15, 2.12, -0.12)
 ## typowane uchwyty do części sylwetki (osobny plik: klasa wewnętrzna w skrypcie
 ## ze zmiennymi statycznymi nie zwalnia się przy wyjściu z gry)
 const Rig = preload("res://scripts/figure_rig.gd")
+## model protagonisty z Blendera, sterowany zawiasami tej sylwetki
+const Model = preload("res://scripts/figure_model.gd")
 
 enum Weapon { NONE, SWORD, PISTOL, SHOTGUN, FIREBALL, STORM_ORB }
 ## wygląd głowy i stroju: zwykła twarz, kapelusz, kaptur (Cień) albo protagonista z plakatu
@@ -226,8 +228,10 @@ static func _dir(angle: float) -> Vector3:
 
 
 ## `Look.NOIR` to protagonista z plakatu: fedora, postawiony kołnierz, długi płaszcz z klapami
-## i paskiem oraz twarz w cieniu, z której świecą tylko oczy.
-static func build(coat: Color, umbrella_color = null, look: Look = Look.PLAIN) -> Node3D:
+## i paskiem oraz twarz w cieniu, z której świecą tylko oczy. Protagonistę rysuje model
+## z Blendera (węzeł "Model"), a bryły zostają jako niewidoczne zawiasy; `use_model = false`
+## zostawia same bryły (eksport do Blendera, porównania).
+static func build(coat: Color, umbrella_color = null, look: Look = Look.PLAIN, use_model := true) -> Node3D:
 	var noir := look == Look.NOIR
 	var hooded := look == Look.HOODED
 	var hat := look == Look.HAT
@@ -334,7 +338,21 @@ static func build(coat: Color, umbrella_color = null, look: Look = Look.PLAIN) -
 		handle.name = "Handle"
 		handle.basis = stick.basis
 
+	if noir and use_model:
+		_attach_model(root, coat)
 	return root
+
+
+## Podmienia bryły protagonisty na model ze szkieletem. Bez zaimportowanego modelu nic nie robi.
+static func _attach_model(figure: Node3D, coat: Color) -> void:
+	var model := Model.new()
+	model.name = "Model"
+	if not model.setup(figure, rig(figure), coat):
+		model.free()
+		return
+	for part: MeshInstance3D in figure.find_children("*", "MeshInstance3D", true, false):
+		part.visible = false
+	figure.add_child(model)
 
 
 ## Głowa z żuchwą i nosem na szyi.
@@ -401,6 +419,9 @@ static func set_umbrella_color(figure: Node3D, color: Color) -> void:
 	var ribs := figure.get_node_or_null("Body/Umbrella/Ribs") as MeshInstance3D
 	if ribs:
 		(ribs.get_surface_override_material(0) as StandardMaterial3D).albedo_color = _rib_color(color)
+	var model := figure.get_node_or_null("Model") as Model
+	if model:
+		model.set_umbrella_color(color, _rib_color(color))
 
 
 # ---------------------------------------------------------------- parasol
@@ -532,6 +553,11 @@ static func set_weapon(figure: Node3D, kind: int) -> void:
 	var holder := rig(figure).weapon_holder
 	for c in holder.get_children():
 		c.queue_free()
+	# obrót uchwytu to poza poprzedniej broni (np. miecz niesiony za plecami): nowa zaczyna od zera
+	holder.rotation = Vector3.ZERO
+	figure.set_meta("weapon", kind)
+	# model zaciska dłoń tylko na broni z rękojeścią; kula czaru unosi się pod otwartą dłonią
+	figure.set_meta("grip", kind in [Weapon.SWORD, Weapon.PISTOL, Weapon.SHOTGUN])
 	var w := Node3D.new()
 	holder.add_child(w)
 	# oś broni to -Z (do przodu); ręka zwisa w dół, więc pochylamy ją w stronę ziemi

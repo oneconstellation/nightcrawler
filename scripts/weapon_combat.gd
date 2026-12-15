@@ -17,6 +17,9 @@ var figure: Node3D:
 var rig: Figure.Rig
 ## true na pauzie: odnowienia stoją (gracz nie skraca ich, wciskając Esc)
 var paused := false
+## chód i bieg właściciela w skali 0..1 (x = chód, y = bieg, jak w Figure.animate); gracz ustawia
+## je co klatkę przed `update`, żeby broń mogła dobrać pozę, w której jest noszona
+var gait := Vector2.ZERO
 
 
 ## Podstawowy atak w poziomym kierunku `dir`.

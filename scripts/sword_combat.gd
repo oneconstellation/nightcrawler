@@ -17,6 +17,13 @@ const SPIN_COOLDOWN := 2.5
 const TRAIL_SUBSTEPS := 6
 ## bazowy obrót broni w dłoni (figure.gd) i obrót „ostrze w przedłużeniu ręki”
 const WEAPON_REST_X := -1.05
+## Noszenie miecza poza atakiem: [ramię x, y, z, łokieć, obrót broni w dłoni] zamiast wymachu ręki
+## z animacji chodu. W chodzie garda: ugięta ręka przed tułowiem, ostrze uniesione przed sobą.
+## W sprincie ręka odwiedziona do tyłu, ostrze poziomo za plecami. Na postoju miecz zwisa jak dotąd.
+const CARRY_GUARD := [0.35, -0.35, -0.1, 1.4, 0.15]
+const CARRY_SPRINT := [-0.75, 0.0, -0.3, 0.15, -1.23]
+## jak szybko ręka przechodzi między postojem, gardą i pozą sprintu
+const CARRY_RATE := 9.0
 
 # Poza: [ax, ay, az, chest, lean] = obrót lewej ręki (X: 0 w dół, PI/2 do przodu, PI w górę;
 # Y: + w lewo; Z: - na zewnątrz), skręt barków, pochylenie ciała (ujemne = do przodu).
@@ -90,6 +97,10 @@ var _last_combo := ""
 var _since_end := 99.0
 var _weight := 0.0
 var _pose: Array = [0.4, 0.0, -0.2, 0.0, 0.0]
+## wagi póz noszenia (garda w chodzie, miecz za sobą w sprincie) i wynikowy obrót broni w dłoni
+var _guard := 0.0
+var _sprint := 0.0
+var _carry_holder_x := 0.0
 var _whooshed := false
 var _impacted := false
 var _clock := 0.0
@@ -219,7 +230,8 @@ func update(delta: float) -> void:
 		spin_cooldown = maxf(spin_cooldown - delta, 0.0)
 	_since_end += delta
 
-	# poza chodu z tej klatki — od niej mieszamy
+	_carry(delta)
+	# poza chodu (z mieczem już w pozie noszenia) z tej klatki — od niej mieszamy
 	var loco := [rig.arm_l.rotation, rig.chest.rotation.y, rig.body.rotation.x, rig.leg_l.rotation.x, rig.leg_r.rotation.x]
 
 	var t_prev := _t
@@ -325,12 +337,38 @@ func _apply(loco: Array, pose: Array, w: float, stance := true) -> void:
 	rig.chest.rotation.y = lerpf(loco[1], pose[3], w)
 	rig.body.rotation.x = lerpf(loco[2], pose[4], w)
 	# ostrze w przedłużeniu ręki
-	rig.weapon_holder.rotation.x = lerpf(0.0, -PI / 2.0 - WEAPON_REST_X, w)
+	rig.weapon_holder.rotation.x = lerpf(_carry_holder_x, -PI / 2.0 - WEAPON_REST_X, w)
 	if not stance:
 		return  # w ruchu nogi zostają z animacji chodu
 	# szeroka, pewna postawa: lewa noga z przodu
 	rig.leg_l.rotation.x = lerpf(loco[3], 0.4, w)
 	rig.leg_r.rotation.x = lerpf(loco[4], -0.35, w)
+
+
+## Poza noszenia miecza zależna od tempa: garda w chodzie, miecz za sobą w sprincie.
+## Działa tylko, gdy miecz jest w dłoni (broń wybrana i nieschowana pod płaszcz).
+func _carry(delta: float) -> void:
+	var held: bool = figure.get_meta("weapon", Figure.Weapon.NONE) == Figure.Weapon.SWORD \
+		and rig.weapon_holder.visible
+	if not held:
+		_guard = 0.0
+		_sprint = 0.0
+		_carry_holder_x = 0.0
+		return
+	var k := 1.0 - exp(-CARRY_RATE * delta)
+	_guard = lerpf(_guard, gait.x * (1.0 - gait.y), k)
+	_sprint = lerpf(_sprint, gait.y, k)
+	_carry_holder_x = CARRY_GUARD[4] * _guard + CARRY_SPRINT[4] * _sprint
+	rig.weapon_holder.rotation.x = _carry_holder_x
+	var w := _guard + _sprint
+	if w < 0.001:
+		return
+	var pose := []
+	for i in 4:
+		pose.append((CARRY_GUARD[i] * _guard + CARRY_SPRINT[i] * _sprint) / w)
+	w = minf(w, 1.0)
+	rig.arm_l.rotation = rig.arm_l.rotation.lerp(Vector3(pose[0], pose[1], pose[2]), w)
+	rig.elbow_l.rotation.x = lerpf(rig.elbow_l.rotation.x, pose[3], w)
 
 
 func _push_trail(time: float, reach := 0.0) -> void:

@@ -446,9 +446,14 @@ func _physics_process(delta: float) -> void:
 		var to_cam := camera.global_position - global_position
 		to_cam.y = 0.0
 		rim.global_position = global_position + to_cam.normalized() * 1.3 + Vector3(0, 1.5, 0)
-	_phase = Figure.animate(visual, _phase, 0.0 if attacking else flat.length(), delta, walk_speed, walk_speed * run_multiplier)
+	var anim_speed := 0.0 if attacking else flat.length()
+	var run_speed := walk_speed * run_multiplier
+	_phase = Figure.animate(visual, _phase, anim_speed, delta, walk_speed, run_speed)
+	var gait := Vector2(clampf(anim_speed / walk_speed, 0.0, 1.0),
+		clampf((anim_speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0))
 	var busy := false
 	for w: WeaponCombat in weapons.values():
+		w.gait = gait
 		w.update(delta)
 		busy = busy or w.holds_facing() or w.blocks_movement()
 	smoking.update(delta, busy)

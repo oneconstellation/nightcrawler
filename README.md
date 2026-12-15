@@ -1,7 +1,8 @@
 # NightCrawler: prototyp
 
 Prototyp eksploracji miasta w Godocie 4.3: widok izometryczny 3D, czas rzeczywisty, noc i deszcz.
-Wszystko powstaje proceduralnie z kodu, bez żadnych zewnętrznych assetów.
+Prawie wszystko powstaje proceduralnie z kodu; jedynym modelem z pliku jest protagonista
+(zbudowany skryptem w Blenderze z postaci proceduralnej, niżej).
 
 | | |
 |---|---|
@@ -90,11 +91,15 @@ Pad wibruje przy trafieniu przeciwnika (słabiej) i przy otrzymaniu obrażeń (m
   są już przy graczu (słabsze, im więcej ich walczy naraz). Cienie nadchodzące z daleka nie ruszają kamery.
 - **Postać** (`scripts/figure.gd`): protagonista w fedorze i długim płaszczu z postawionym kołnierzem,
   twarz w cieniu ze świecącymi oczami. Nogi i ręce na zawiasach (z kolanami i łokciami) dają animację
-  kroków, lewa ręka trzyma wybraną broń.
+  kroków, lewa ręka trzyma wybraną broń. Protagonistę rysuje model ze szkieletem
+  (`art/protagonist/protagonist.glb`): zawiasy zostają jako niewidoczne źródło pozy, a
+  `scripts/figure_model.gd` co klatkę przenosi ich ruch na kości. Przechodnie i Cienie są nadal z brył.
   Kroki mają cichy, mokry dźwięk generowany przy starcie (`scripts/footsteps.gd`).
   Klasa i broń zapisują się w `user://settings.cfg`.
 - **Walka mieczem** (`scripts/sword_combat.gd`): ręcznie kluczowane pozy z rwanymi przejściami,
   biały ślad ostrza (wstęga z ostatnich 0,15 s), proceduralny świst, wstrząs kamery przy ciosie kończącym.
+  Poza atakiem miecz ma własną pozę zamiast wymachu ręki: w chodzie garda z ostrzem uniesionym
+  przed sobą, w sprincie ręka z tyłu i ostrze poziomo za plecami; na postoju zwisa przy nodze.
 - **Pistolet** (`scripts/pistol_combat.gd`): błyskawiczne uniesienie broni, odrzut, błysk z lufy
   ze światłem oświetlającym ulicę, smuga pocisku do miejsca trafienia (raycast), iskry, łuska i huk z echem.
   Strzał zadaje 30–40 obrażeń, więc Cień pada po 2–3 trafieniach.
@@ -164,9 +169,59 @@ Pad wibruje przy trafieniu przeciwnika (słabiej) i przy otrzymaniu obrażeń (m
   i każdym czarem, przechodzi przez menu i wybór klasy, i kończy się błędem, jeśli jakiś skrypt się nie wczyta albo rzuci błąd. Ten sam test działa
   w GitHub Actions (`.github/workflows/smoke.yml`) przy każdym PR.
 
+## Model protagonisty w Blenderze
+
+Protagonista ma prawdziwy model ze szkieletem (`art/protagonist/protagonist.glb`), zbudowany
+z postaci proceduralnej, żeby dało się go edytować i animować w Blenderze (cutsceny). W rozgrywce
+i w menu wyboru klasy zastępuje bryły z `scripts/figure.gd`.
+
+![Bryły proceduralne (po lewej) i postać z gry z modelem z Blendera](docs/podglad-protagonisty-glb.png)
+
+- **W grze** kośćmi steruje dotychczasowy kod: chód, pozy walki i papieros obracają zawiasy
+  `Node3D`, a `scripts/figure_model.gd` przelicza je na pozy kości. Broń i papieros wiszą na
+  zawiasach dłoni jak dotąd, a kolor parasola zmienia `Figure.set_umbrella_color`. Lewa dłoń sama
+  zaciska się na broni z rękojeścią i przymyka, gdy trzyma papierosa.
+- **Cutsceny:** `model.driven = false` (węzeł `Model` postaci) wyłącza sterowanie z zawiasów
+  i oddaje szkielet `AnimationPlayerowi` z modelu.
+- Bez zaimportowanego modelu postać wraca do samych brył; `Figure.build(…, false)` wymusza je
+  zawsze (z tego korzysta eksport do Blendera).
+
+Potok ma trzy kroki (sprawdzony z Godotem 4.3 i Blenderem 5.3):
+
+```sh
+# 1. postać z figure.gd (wariant noir, z parasolem) -> surowy .glb z bryłami na zawiasach
+godot --headless --path . --script tools/export_protagonist.gd
+# 2. surowy .glb -> spójna siatka ze szkieletem: plik .blend i gotowy .glb
+Blender --background --python tools/blender/build_protagonist.py -- --force
+# 3. import do Godota i zrzut porównawczy w silniku (ten krok otwiera okno)
+godot --headless --path . --import
+godot --path . --script tools/preview_protagonist.gd
+```
+
+- `art/protagonist/source/protagonist_raw.glb` to surowy eksport, a `protagonist.blend` plik roboczy
+  (w kolekcji `Reference` leżą w nim wyłączone bryły z eksportu, do porównania). Katalog `source`
+  ma `.gdignore`, więc Godot go nie importuje.
+- Skrypt Blendera bierze z eksportu położenia zawiasów i parasol, a ciało modeluje od nowa: płaszcz
+  z wszytymi rękawami, kołnierzem i klapami, spodnie, buty, głowa z twarzą, fedora i dłonie z palcami.
+  Opcja `--renders KATALOG` zapisuje podglądy PNG (obrót postaci i zbliżenia).
+- **Ręczne poprawki w Blenderze:** po nich źródłem prawdy jest `protagonist.blend`. Eksportuj go przez
+  `build_protagonist.py -- --export-only`; `--force` buduje model od zera i kasuje poprawki.
+- **Szkielet** (33 kości) odpowiada zawiasom z `figure.gd`: `Body`, `Pelvis`, `Chest`,
+  `Arm.L/R` (bark), `Forearm.L/R` (zawias `Elbow`), `Hand.L/R`, `Leg.L/R`, `Shin.L/R`, `Foot.L/R`,
+  poły `FlapF.L/R` i `FlapB.L/R` oraz `Umbrella`. Kości rąk, nóg i miednicy zaczynają się dokładnie
+  w zawiasach, a ich lokalna oś X to oś X postaci, więc zgięcie łokcia czy kolana z kodu gry jest
+  tym samym obrotem kości wokół X. `Body`, `Chest`, `Foot`, poły i `Umbrella` zaczynają się w innym
+  miejscu niż zawias, więc ich obrót trzeba liczyć wokół punktu zawiasu (`hinge_pivots` i `apply_pose`
+  w skrypcie pokazują jak). Dodatkowe kości pod animację ręczną: `Head`, palce (`Fingers`,
+  `Fingers2`, `Thumb`), drugi segment każdej poły (`FlapF2…`) i `Weapon.L` (uchwyt broni w lewej
+  dłoni, bez wag).
+- Kolor parasola to materiał `umbrella_canopy` siatki `UmbrellaMesh`. Animacja `idle_umbrella`
+  to poza spoczynkowa z gry (ręka z parasolem, palce na rączce).
+
 ## Pomysły na kolejne kroki
 
-- Prawdziwe modele postaci z animacjami (np. Mixamo) zamiast proceduralnych sylwetek.
+- Animacje protagonisty z Blendera (`AnimationPlayer`) zamiast póz liczonych w kodzie
+  oraz modele przechodniów i Cieni.
 - Wnętrza: wejścia do budynków, przy których dach znika w całości.
 - Kafelkowy edytor dzielnic zamiast losowej siatki.
 - Interakcje: rozmowy z przechodniami, przedmioty, drzwi.
