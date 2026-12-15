@@ -50,15 +50,15 @@ BI = {name: i for i, name in enumerate(BONES)}
 
 # materiały: kolor sRGB jak w figure.gd, szorstkość, metaliczność
 MAT_DEFS = [
-    ("coat", (0.1, 0.1, 0.13), 0.35, 0.0),
+    ("coat", (0.1, 0.1, 0.13), 0.68, 0.0),
     ("coat_trim", (0.05, 0.05, 0.065), 0.5, 0.0),
-    ("coat_lapel", (0.163, 0.163, 0.191), 0.3, 0.0),
+    ("coat_lapel", (0.163, 0.163, 0.191), 0.62, 0.0),
     ("trousers", (0.05, 0.05, 0.06), 0.6, 0.0),
     ("shoe", (0.02, 0.02, 0.025), 0.25, 0.2),
     ("skin", (0.75, 0.58, 0.47), 0.6, 0.0),
     ("face_shadow", (0.015, 0.015, 0.02), 0.9, 0.0),
     ("eyes", (0.9, 0.95, 1.0), 0.5, 0.0),
-    ("felt", (0.035, 0.035, 0.045), 0.45, 0.0),
+    ("felt", (0.035, 0.035, 0.045), 0.76, 0.0),
     ("hat_band", (0.12, 0.03, 0.03), 0.6, 0.0),
     ("metal", (0.3, 0.3, 0.34), 0.35, 0.6),
 ]
@@ -300,6 +300,8 @@ def make_materials():
         bsdf.inputs["Base Color"].default_value = (*[srgb_to_linear(c) for c in rgb], 1.0)
         bsdf.inputs["Roughness"].default_value = rough
         bsdf.inputs["Metallic"].default_value = metal
+        if name in ("coat", "coat_trim", "coat_lapel", "felt", "face_shadow"):
+            bsdf.inputs["Specular IOR Level"].default_value = 0.12
         m.diffuse_color = (*rgb, 1.0)
         MATS.append(m)
     # płaszcz jest pojedynczą powłoką (poły, kołnierz, mankiety widać też od środka)
@@ -317,7 +319,7 @@ def make_materials():
 # przekrój płaszcza: (y, promień X, promień Z, przesunięcie Z); dół rozszerza się jak na plakacie,
 # a klatka jest węższa niż w bryłach z figure.gd, bo rękawy wiszą teraz obok tułowia, nie w nim
 COAT_KEYS = [
-    (0.16, 0.285, 0.236, 0.0), (0.55, 0.243, 0.198, 0.0), (0.86, 0.205, 0.158, 0.0),
+    (0.16, 0.311, 0.236, 0.0), (0.55, 0.243, 0.198, 0.0), (0.86, 0.205, 0.158, 0.0),
     (1.00, 0.186, 0.137, 0.0), (1.05, 0.185, 0.136, 0.0), (1.20, 0.180, 0.140, -0.006),
     (1.335, 0.172, 0.142, -0.006), (1.40, 0.174, 0.140, -0.006), (1.465, 0.188, 0.128, -0.002),
     (1.50, 0.172, 0.112, 0.004), (1.52, 0.105, 0.098, 0.008),
@@ -325,7 +327,7 @@ COAT_KEYS = [
 COAT_ROWS = [0.16, 0.25, 0.34, 0.43, 0.52, 0.61, 0.70, 0.78, 0.86, 0.93, 1.00, 1.05, 1.12, 1.20, 1.27,
              1.335, 1.40, 1.465, 1.50, 1.52]
 NECK_Y = 1.52
-COLLAR_H = 0.2
+COLLAR_H = 0.178
 V_LOW = 1.27            # poniżej tej wysokości rzędy są poziome na całym obwodzie
 V_BOTTOM = 1.33         # najniższy punkt dekoltu (krawędź poły)
 NOTCH = 30.0            # kąt od przodu, przy którym dekolt przechodzi w kołnierz
@@ -363,12 +365,17 @@ def coat_pt(u, y, off=0.0):
     """Punkt na powierzchni płaszcza (kołnierz powyżej NECK_Y), odsunięty o `off` na zewnątrz."""
     if y > NECK_Y:
         f = (y - NECK_Y) / COLLAR_H
-        rx, rz, cz, n = lerp(0.105, 0.130, f), lerp(0.098, 0.137, f), 0.008, 2.2
+        rx, rz, cz, n = lerp(0.105, 0.161, f), lerp(0.098, 0.154, f), 0.008, 2.2
     else:
         rx, rz, cz = interp(COAT_KEYS, y)
         n = lerp(2.2, 2.6, smooth((y - 0.3) / 0.56))
     k = 1.0 + off / ((rx + rz) * 0.5)
     x, z = ring_xz(u, rx * k, rz * k, n)
+    # Krótsze poły z rozchylonym przodem i dłuższym tyłem.
+    flare = clamp01((0.86 - y) / 0.70)
+    angle = radians(u)
+    x += flare ** 2 * (0.014 * sin(7 * angle) + 0.012 * sin(4 * angle) - 0.019 * cos(angle) ** 8 * sin(angle * 4))
+    y += flare * (0.146 + 0.034 * cos(angle) + 0.009 * sin(5 * angle))
     return V(x, y, cz + z)
 
 
@@ -451,6 +458,22 @@ def build_coat():
         for j in range(2, COLS - 2):
             p.face([prev[j], prev[j + 1], cur[j + 1], cur[j]], "coat")
         prev = cur
+
+    # Fałdy pod brodą zakrywają szyję i schodzą w szpic między klapami.
+    folds = []
+    for y, rx, rz, slope in ((1.49, .077, .105, 0), (1.55, .108, .148, .018),
+                             (1.59, .119, .151, .022), (1.60, .105, .135, -.005),
+                             (1.64, .123, .146, -.021), (1.679, .126, .135, -.015),
+                             (1.681, .082, .084, -.015)):
+        ring = []
+        for j in range(24):
+            u = j * 15
+            x, z = ring_xz(u, rx, rz, 2.4)
+            front = max(0, cos(radians(u)))
+            h = y + slope * sin(radians(u)) - (1.68 - y) * .48 * front ** 4
+            ring.append(p.v(V(x, h, z), {"Chest": 1.0}))
+        folds.append(ring)
+    p.tube(folds, "coat_trim")
 
     # rękawy: pierwszy pierścień to brzeg wycięcia w tułowiu, więc rękaw jest wszyty w płaszcz
     sy = J["shoulder.R"].y
@@ -635,8 +658,8 @@ def build_head():
 
     # oczy: świecące migdały osadzone w oczodołach, zewnętrzne kąciki uniesione
     for side in (1, -1):
-        rot = Matrix.Rotation(-0.3 * side, 3, 'Y') @ Matrix.Rotation(-0.16 * side, 3, 'Z')
-        center = Vector((0.037 * side, 1.742, -0.089))
+        rot = Matrix.Rotation(-0.3 * side, 3, 'Y') @ Matrix.Rotation(0.27 * side, 3, 'Z')
+        center = Vector((0.041 * side, 1.739, -0.095))
 
         def eye(x, y, z):
             return p.v(V(*(center + rot @ Vector((x, y, z)))), {"Head": 1.0})
@@ -644,7 +667,7 @@ def build_head():
         rim = []
         for k in range(8):
             a = radians(45.0 * k)
-            rim.append(eye(0.019 * se(cos(a), 1.7), (0.0085 if sin(a) > 0 else 0.006) * sin(a), 0.0))
+            rim.append(eye(0.028 * cos(a), (0.007 if sin(a) > 0 else 0.012) * sin(a), 0.0))
         front, back = eye(0.0, 0.0005, -0.005), eye(0.0, 0.0, 0.008)
         for k in range(8):
             p.face([rim[k], rim[(k + 1) % 8], front], "eyes")
@@ -661,8 +684,8 @@ def build_fedora():
             (0.073, 0.096, 0.117, 0.32, "felt"), (0.084, 0.106, 0.098, 0.22, "felt"),
             (0.093, 0.112, 0.066, 0.1, "felt"), (0.100, 0.116, 0.040, 0.0, "hat_band"),
             (0.104, 0.119, 0.005, 0.0, "felt"), (0.111, 0.126, -0.002, 0.0, "felt"),
-            (0.172, 0.190, None, 0.0, "felt"), (0.235, 0.255, None, 0.0, "felt"),
-            (0.235, 0.255, None, 0.0, "felt"), (0.172, 0.190, None, 0.0, "felt"),
+            (0.172, 0.190, None, 0.0, "felt"), (0.217, 0.234, None, 0.0, "felt"),
+            (0.217, 0.234, None, 0.0, "felt"), (0.172, 0.190, None, 0.0, "felt"),
             (0.100, 0.113, -0.012, 0.0, "felt")]
     tilt = Matrix.Rotation(-0.1, 3, 'X')
     origin = J["fedora"]
@@ -685,12 +708,12 @@ def build_fedora():
                 h = edge * share - (0.0 if i < 10 else 0.007) - (0.004 if i == 8 else 0.0) - (0.006 if i == 11 else 0.0)
             else:
                 h = y - (0.012 * front - 0.006 * back) * (1.0 if i < 3 else 0.0)
-            ring.append(place(x, h, z))
+            ring.append(place(x, h * 1.12 - 0.009, z))
         rings.append(ring)
     for a, b, row in zip(rings, rings[1:], rows):
         for t in range(n):
             p.face([a[t], a[(t + 1) % n], b[(t + 1) % n], b[t]], row[4])
-    dent = place(0.0, 0.097, 0.004)
+    dent = place(0.0, 0.100, 0.004)
     for t in range(n):
         p.face([rings[0][t], rings[0][(t + 1) % n], dent], "felt")
     p.face(rings[-1], "felt")
